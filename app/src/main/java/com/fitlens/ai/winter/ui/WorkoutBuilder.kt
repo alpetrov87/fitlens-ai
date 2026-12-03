@@ -55,6 +55,7 @@ internal fun WorkoutBuilder(plan: WinterPlan, save: (Workout) -> Unit) {
             TextButton(onClick = { editing = workout.copy(id = UUID.randomUUID().toString(), version = 1); showEditor = true; editorKey++ }) { Text(label("Duplicate", "Дублирай")) }
             TextButton(onClick = { clipboard.setText(AnnotatedString(writeWorkout(workout).toString(2))) }) { Text(label("Copy JSON", "Копирай JSON")) }
         }
+        GarminWorkoutExport(workout, workout.valid(plan.settings))
     }
     Field(transfer, label("Workout JSON", "JSON на тренировка")) { transfer = it.take(100_000) }
     OutlinedButton(enabled = transfer.isNotBlank(), onClick = {
