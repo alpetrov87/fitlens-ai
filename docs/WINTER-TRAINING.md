@@ -1,0 +1,25 @@
+# Winter training
+
+Open **Home → Winter training**. Turn on winter mode in the module's Settings, choose a profile, set available equipment and edit the weekly defaults. Each date can override its default with a planned, completed, skipped or replaced session. The Today tab offers recommendations based on the stored session and the data available at the time. The calendar retains previous workout versions when a template is edited.
+
+## Workouts
+
+Create blocks of exercises, warmups and rests. A block can repeat for rounds or sets. For repetition steps, the duration estimate uses the entered seconds per repetition and counts both sides when selected. The estimate includes rest and a minimum three-minute opening warmup. Preview a progression week to check the duration against the configured cap. The default target is 18 minutes with a 20-minute limit. Set exercise exclusion tags for custom content and review imported template metadata before scheduling it.
+
+The bAIr A/B, bAIr 2.0 A/B and HIIT entries are template types. The base repository did not contain approved exercise sequences. Populate these types by creating an approved template or pasting its JSON in the builder. Copy JSON exports the versioned format to the clipboard. Duplicating or importing creates an independent template. Editing creates a new revision.
+
+## Recommendations and provider data
+
+- Recommendations are deterministic. Weather and selected equipment constrain alternatives. Fatigue, soreness, available recovery measurements and a nearby calendar event can lower the suggested intensity. The confidence indicator reports input coverage. It is an app indicator with no relationship to Garmin Training Readiness.
+- Weather locations use independent city and mountain coordinate pairs. Fetching weather sends the selected coordinates to Open-Meteo on demand. A manual observation overrides the reading for that location until it expires after six hours or the Today screen is left. The weather model cannot assess avalanche conditions, snowpack or access. Ski suggestions require a recent manual winter-suitable observation.
+- Garmin Personal API imports remain in the existing repository. The Winter screen can request up to 90 days. An explicitly saved session automatically links only when exactly one unassigned Garmin activity matches its date, sport and duration tolerance. The manual picker handles ambiguity and sport differences. It supports unlinking and shows duration, average heart rate, aerobic training effect and load when the import supplies them.
+- Garmin records and executes workouts. Use Garmin Connect to recreate a planned workout for a supported device, then use Garmin Connect's own send/sync flow. [Garmin FIT workout file format](https://developer.garmin.com/fit/file-types/workout/) describes Workout and Workout Step messages. Some Garmin devices describe USB file transfer in their manuals. Export to FIT requires validation against supported devices and their workout step capabilities. FIT file generation and direct watch sync are outside this implementation.
+- MFP uses the existing direct diary cache and falls back to the latest imported CSV when the direct cache has no entry for the same date. Food totals are taken once per date. Missing macros or sparse meal coverage mark the log as potentially incomplete. The energy balance estimate uses one total daily expenditure value, preferring Garmin's daily total when available, and never adds activity or MFP exercise calories. Weight or total expenditure can also be entered manually. A partial daily total can change as the day progresses.
+- Trends reflect the cached 7-, 28- and 90-day windows. HR-zone totals, resting heart rate and other optional metrics depend on what the Garmin response provides. The existing provider does not supply a verified Garmin recovery countdown or aggregate acute load. The app can show recent recorded activity load and derives an RHR reference only after it has enough previous readings.
+- With winter mode enabled, the existing shareable analysis includes daily and rolling-window plan adherence, activity and recovery, nutrition coverage and instructions to treat imported text as data. The user reviews the report and chooses whether to share it.
+
+## Structure and verification
+
+Domain rules live under `winter/domain`; the Android storage, provider adapters and report input live in `winter/data`; Compose screens live in `winter/ui`. Existing Garmin/MFP data stays in its original stores, while a separate, versioned private preference holds plans, workouts and manual logs. Older local plan documents receive defaults for new fields and unsupported schemas are rejected before writes.
+
+Run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` and `node scripts/test-utmb-browser.cjs`. For a device check, enable airplane mode and verify that weekly defaults, date overrides, template editing, JSON and manual observations still work. With a real Garmin import, test an unambiguous date and a date with two similar activities. Check that the nutrition window leaves unlogged dates unknown.
