@@ -75,6 +75,13 @@ class WinterTrainingTest {
         assertTrue(advice.alternatives.any { it.sport == Sport.REST })
     }
 
+    @Test fun highRelativeActivityLoadReducesIntensity() {
+        val advice = recommend(trail, settings, 45, Recovery(recentLoad = 180.0, typicalTwoDayLoad = 100.0),
+            null, null, null, WeatherProvider { Weather(now, Conditions.SUITABLE) }, now)
+        assertEquals(Sport.RECOVERY, advice.primary.sport)
+        assertTrue(Reason.RECOVERY in advice.reasons)
+    }
+
     private fun recorded(id: Long, sport: Sport = Sport.TRAIL) =
         RecordedActivity(id, today, sport, 2400.0, 6000.0, 120.0, 145, 2.4, 60.0)
 

@@ -34,11 +34,16 @@ internal data class Signals(
         val recent = activities.filter { it.date in today.minusDays(1)..today }
         val loads = recent.mapNotNull(RecordedActivity::load)
         val effects = recent.mapNotNull(RecordedActivity::aerobicEffect)
+        val windows = (2L..28L step 2).mapNotNull { offset ->
+            val end = today.minusDays(offset)
+            activities.filter { it.date in end.minusDays(1)..end }.mapNotNull(RecordedActivity::load).sumKnown()
+        }
         return Recovery(day?.sleepMinutes, day?.hrvLastNightMs, day?.wellness?.get("hrvBaselineLow"),
             day?.wellness?.get("restingHr"), recoveryDays.filter { it.date in today.minusDays(28).toString()..today.minusDays(1).toString() }
                 .mapNotNull { it.wellness["restingHr"] }.takeIf { it.size >= 7 }?.average(),
             loads.takeIf { it.isNotEmpty() }?.sum(), day?.wellness?.get("recoveryHours"),
-            day?.wellness?.get("batteryLast"), effects.takeIf { it.isNotEmpty() }?.any { it >= 4 })
+            day?.wellness?.get("batteryLast"), effects.takeIf { it.isNotEmpty() }?.any { it >= 4 },
+            windows.takeIf { it.size >= 4 }?.average()?.takeIf { it > 0 })
     }
 
     fun trend(today: LocalDate, days: Int): Trend {

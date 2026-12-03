@@ -28,6 +28,7 @@ internal data class Recovery(
     val recoveryHours: Double? = null,
     val bodyBattery: Double? = null,
     val recentHardSession: Boolean? = null,
+    val typicalTwoDayLoad: Double? = null,
 )
 internal enum class Reason { SCHEDULE, RECOVERY, WEATHER, EQUIPMENT, TIME, EVENT, WINTER, DISABLED, UNKNOWN_RECOVERY, UNKNOWN_WEATHER }
 internal enum class Confidence { LOW, MEDIUM, HIGH }
@@ -55,6 +56,8 @@ internal fun recommend(
         (recovery.hrv != null && recovery.hrvLowerBaseline != null && recovery.hrv < recovery.hrvLowerBaseline) ||
         (recovery.restingHr != null && recovery.restingHrBaseline != null && recovery.restingHr > recovery.restingHrBaseline + 7) ||
         (recovery.recoveryHours ?: 0.0) > 24 || (recovery.bodyBattery ?: 100.0) < 25 ||
+        (recovery.recentLoad != null && recovery.typicalTwoDayLoad != null &&
+            recovery.recentLoad > recovery.typicalTwoDayLoad * 1.5) ||
         recovery.recentHardSession == true || (fatigue ?: 0) >= 3 || (soreness ?: 0) >= 3 ||
         settings.goal == Goal.RECOVERY
     if (reduced) reasons += Reason.RECOVERY

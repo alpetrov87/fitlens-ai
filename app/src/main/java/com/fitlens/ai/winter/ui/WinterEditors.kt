@@ -64,6 +64,19 @@ internal fun SessionEditor(
     if (!expanded) return
     session.replaces?.let { Text(label("Replaces", "Заменя") + " · " + sportName(it)) }
     session.followUp?.let { Text(label("Follow-up", "Допълнение") + " · " + sportName(it) + " · ${session.followUpMinutes} min") }
+    val assigned = plan.workouts.firstOrNull { it.id == session.workoutId && it.version == session.workoutVersion }
+    if (assigned != null) {
+        Text("${assigned.name} · v${assigned.version}", style = MaterialTheme.typography.titleSmall)
+        assigned.blocks.forEach { block ->
+            Text(label("Rounds", "Кръгове") + " · ${block.rounds}")
+            block.steps.forEach { step ->
+                val dose = if (step.kind == StepKind.REPS) {
+                    "${step.amount} " + if (step.unilateral) label("reps per side", "повторения на страна") else label("reps", "повторения")
+                } else "${step.amount} s"
+                Text("${step.name} · $dose")
+            }
+        }
+    }
     if (actual != null) {
         Text(label("Actual duration / avg HR / aerobic TE / load", "Реално време / среден пулс / аеробен ефект / натоварване") +
             " · ${actual.seconds?.div(60)?.toInt() ?: unknown} min / ${actual.heartRate ?: unknown} bpm / ${actual.aerobicEffect ?: unknown} / ${actual.load ?: unknown}")
@@ -75,7 +88,7 @@ internal fun SessionEditor(
     var intensity by remember(session) { mutableStateOf(session.intensity) }
     var status by remember(session) { mutableStateOf(session.status) }
     var workout by remember(session) {
-        mutableStateOf(plan.workouts.firstOrNull { it.id == session.workoutId && it.version == session.workoutVersion })
+        mutableStateOf(assigned)
     }
     var candidatesOpen by remember { mutableStateOf(false) }
     Choice(sport, Sport.entries, label("Sport", "Спорт"), { sportName(it) }) {

@@ -148,4 +148,9 @@ private fun StepEditor(step: StepDraft, update: (StepDraft) -> Unit) {
         update(step.copy(restrictions = if (it) step.restrictions + Restriction.HEAVY_CORE else step.restrictions - Restriction.HEAVY_CORE))
     }
     Field(step.substitution, label("Substitute exercise", "Заместващо упражнение")) { update(step.copy(substitution = it.take(120))) }
+    if (step.kind in listOf(StepKind.TIMED, StepKind.REPS) && step.substitution.isNotBlank()) {
+        TextButton(onClick = { update(step.copy(name = step.substitution, substitution = step.name)) }) {
+            Text(label("Swap exercises and review step settings", "Размени упражненията и провери настройките"))
+        }
+    }
 }
