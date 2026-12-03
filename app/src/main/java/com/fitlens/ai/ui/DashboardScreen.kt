@@ -49,6 +49,7 @@ fun DashboardScreen(
     onSyncGarmin: () -> Unit = {},
     onDisconnectGarmin: () -> Unit = {},
     onSyncHistory: () -> Unit = {},
+    onSyncWinterHistory: () -> Unit = {},
     onPrepareChatGptReport: (CalendarEvent?) -> Unit = {},
     onOpenChatGpt: (String) -> Unit = {},
     onDismissShareReport: () -> Unit = {},
@@ -104,13 +105,14 @@ fun DashboardScreen(
             pageState.SaveableStateProvider(page) {
                 when (page) {
                     "mfp" -> MfpScreen()
+                    "winter" -> com.fitlens.ai.winter.ui.WinterScreen(listOf(state, historyBusy), garminConnected, historyBusy, onSyncWinterHistory)
                     "runner" -> RunnerProfilesScreen()
                     "calendar" -> CalendarScreen(calendar, onAddEvent, onImportEventLink, onDeleteEvent, onRetryCalendar, catalogue, onLoadRaceCalendar)
                     "settings" -> SettingsScreen(garminConnected, garminBusy, onConnectGarmin, onSyncGarmin,
                         onDisconnectGarmin, onImport, onClearImports, historyBusy, historyCount, onSyncHistory)
                     else -> HomeScreen(state, garminConnected, garminBusy, calendar.events, onSyncGarmin,
                         onRefresh, { page = "settings" }, { page = "calendar" }, historyBusy,
-                        reportBusy, shareReport, onPrepareChatGptReport, onOpenChatGpt, onDismissShareReport, { page = "mfp" })
+                        reportBusy, shareReport, onPrepareChatGptReport, onOpenChatGpt, onDismissShareReport, { page = "mfp" }, { page = "winter" })
                 }
             }
         }
@@ -122,7 +124,7 @@ private fun HomeScreen(
     state: DashboardState, connected: Boolean, busy: Boolean, events: List<CalendarEvent>,
     onSync: () -> Unit, onRefresh: () -> Unit, onSettings: () -> Unit, onCalendar: () -> Unit,
     historyBusy: Boolean, reportBusy: Boolean, shareReport: String?,
-    onPrepareReport: (CalendarEvent?) -> Unit, onOpenChatGpt: (String) -> Unit, onDismissShareReport: () -> Unit, onMfp: () -> Unit,
+    onPrepareReport: (CalendarEvent?) -> Unit, onOpenChatGpt: (String) -> Unit, onDismissShareReport: () -> Unit, onMfp: () -> Unit, onWinter: () -> Unit,
 ) {
     var showGarminNutrition by rememberSaveable { mutableStateOf(false) }
     var eventMenu by remember { mutableStateOf(false) }
@@ -138,6 +140,7 @@ private fun HomeScreen(
                     contentDescription = androidx.compose.ui.res.stringResource(if (connected) R.string.ui_002 else R.string.ui_016))
             }
         }
+        OutlinedButton(onClick = onWinter) { Text(androidx.compose.ui.res.stringResource(R.string.winter_nav)) }
         when (state) {
             DashboardState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             DashboardState.Error -> InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_095), Icons.Default.Info) {

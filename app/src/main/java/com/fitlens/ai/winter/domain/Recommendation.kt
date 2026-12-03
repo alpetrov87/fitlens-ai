@@ -2,7 +2,6 @@ package com.fitlens.ai.winter.domain
 
 import java.time.Duration
 import java.time.Instant
-import java.time.LocalDate
 
 internal enum class Location { CITY, MOUNTAIN }
 internal enum class Conditions { SUITABLE, WINTER_SUITABLE, UNSUITABLE }
@@ -88,7 +87,7 @@ internal fun recommend(
     }
     val intensity = when {
         reduced || eventNear || recoveryKnown == 0 -> Intensity.EASY
-        settings.goal == Goal.BASE && planned.aerobic -> Intensity.EASY
+        settings.goal in listOf(Goal.BASE, Goal.WEIGHT) && planned.aerobic -> Intensity.EASY
         else -> session.intensity
     }
     fun option(sport: Sport): Option {
@@ -96,6 +95,8 @@ internal fun recommend(
         val cap = when {
             reduced -> minOf(20, settings.targetMinutes)
             sport in listOf(Sport.CALISTHENICS, Sport.STRENGTH, Sport.BANDS, Sport.HIIT) -> settings.targetMinutes
+            sport == Sport.PARK_RUN && planned in listOf(Sport.TRAIL, Sport.WINTER_TRAIL) &&
+                minutes >= 40 && available(Sport.HIKE) -> minOf(40, minutes - 10)
             sport == Sport.PARK_RUN -> 40
             else -> minutes
         }
@@ -118,6 +119,7 @@ internal fun recommend(
     val primary = when {
         minutes < 5 -> rest
         reduced -> option(Sport.RECOVERY)
+        planned == Sport.HIIT && intensity == Intensity.EASY -> option(Sport.MOBILITY)
         available(planned) -> option(planned)
         else -> alternatives.firstOrNull() ?: rest
     }

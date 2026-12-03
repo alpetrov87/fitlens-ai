@@ -56,14 +56,27 @@ internal data class Session(
     val replaces: Sport? = null,
     val workoutId: String? = null,
     val workoutVersion: Int? = null,
+    val followUp: Sport? = null,
+    val followUpMinutes: Int = 0,
 ) {
-    init { require(if (sport == Sport.REST) minutes == 0 else minutes in 1..600) }
+    init {
+        require(if (sport == Sport.REST) minutes == 0 else minutes in 1..600)
+        require(if (followUp == null) followUpMinutes == 0 else followUpMinutes in 1..600)
+    }
+}
+
+internal data class BodyLog(val weight: Double?, val totalExpenditure: Double?) {
+    init {
+        require(weight == null || weight.isFinite() && weight > 0)
+        require(totalExpenditure == null || totalExpenditure.isFinite() && totalExpenditure > 0)
+    }
 }
 
 internal data class WinterPlan(
     val settings: Settings = Settings(),
     val sessions: Map<LocalDate, Session> = emptyMap(),
     val workouts: List<Workout> = emptyList(),
+    val bodyLogs: Map<LocalDate, BodyLog> = emptyMap(),
 ) {
     fun session(date: LocalDate): Session = sessions[date] ?: settings.weekly.getValue(date.dayOfWeek).let {
         Session(date, it, if (it == Sport.REST) 0 else if (it.outdoors || it == Sport.SWIM) 40 else settings.targetMinutes)

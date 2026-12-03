@@ -69,7 +69,11 @@ internal fun writePlan(plan: WinterPlan): JSONObject {
             JSONObject().put("date", it.date.toString()).put("sport", it.sport.name).put("minutes", it.minutes)
                 .put("intensity", it.intensity.name).put("status", it.status.name).put("activityId", it.activityId)
                 .put("replaces", it.replaces?.name).put("workoutId", it.workoutId).put("workoutVersion", it.workoutVersion)
+                .put("followUp", it.followUp?.name).put("followUpMinutes", it.followUpMinutes)
         })).put("workouts", JSONArray(plan.workouts.map(::writeWorkout)))
+        .put("bodyLogs", JSONArray(plan.bodyLogs.map { (date, value) ->
+            JSONObject().put("date", date.toString()).put("weight", value.weight).put("expenditure", value.totalExpenditure)
+        }))
 }
 
 internal fun readPlan(text: String): WinterPlan {
@@ -89,6 +93,10 @@ internal fun readPlan(text: String): WinterPlan {
             enumValueOf(it.optString("intensity", Intensity.MODERATE.name)), enumValueOf(it.optString("status", Status.PLANNED.name)),
             it.optLong("activityId").takeIf { id -> id > 0 },
             it.optString("replaces").takeIf(String::isNotBlank)?.let(Sport::valueOf),
-            it.optString("workoutId").takeIf(String::isNotBlank), it.optInt("workoutVersion").takeIf { version -> version > 0 })
-    }?.associateBy(Session::date).orEmpty(), json.optJSONArray("workouts")?.objects(::readWorkout).orEmpty())
+            it.optString("workoutId").takeIf(String::isNotBlank), it.optInt("workoutVersion").takeIf { version -> version > 0 },
+            it.optString("followUp").takeIf(String::isNotBlank)?.let(Sport::valueOf), it.optInt("followUpMinutes"))
+    }?.associateBy(Session::date).orEmpty(), json.optJSONArray("workouts")?.objects(::readWorkout).orEmpty(), json.optJSONArray("bodyLogs")?.objects {
+        LocalDate.parse(it.getString("date")) to BodyLog((it.opt("weight") as? Number)?.toDouble(),
+            (it.opt("expenditure") as? Number)?.toDouble())
+    }?.toMap().orEmpty())
 }

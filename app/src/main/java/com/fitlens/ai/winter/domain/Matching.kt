@@ -13,6 +13,7 @@ internal data class RecordedActivity(
     val heartRate: Int?,
     val aerobicEffect: Double?,
     val load: Double?,
+    val hrZonesSeconds: Map<Int, Double> = emptyMap(),
 )
 
 internal fun matchCandidates(plan: WinterPlan, session: Session, activities: List<RecordedActivity>): List<RecordedActivity> {
@@ -35,7 +36,7 @@ private fun sameSport(actual: Sport?, planned: Sport): Boolean =
 
 internal fun autoMatch(plan: WinterPlan, activities: List<RecordedActivity>): WinterPlan =
     plan.sessions.values.sortedBy(Session::date).fold(plan) { current, session ->
-        if (session.activityId != null || session.status !in listOf(Status.PLANNED, Status.REPLACED)) return@fold current
+        if (session.sport == Sport.REST || session.activityId != null || session.status !in listOf(Status.PLANNED, Status.REPLACED)) return@fold current
         val match = matchCandidates(current, session, activities).filter {
             sameSport(it.sport, session.sport) &&
                 it.seconds?.let { seconds -> abs(seconds / 60 - session.minutes) <= maxOf(5.0, session.minutes * 0.25) } == true
