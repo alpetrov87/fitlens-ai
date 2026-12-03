@@ -404,4 +404,7 @@
 <string name="utmb_read_no_races">No race rows were recognized in this read. Scroll to the visible race list, open its results tab if needed, then read again. The overall Index does not mean the races were imported.</string>
 <string name="utmb_read_counts">Race links: %1$d · recognized table rows: %2$d</string>
 <string name="utmb_year_unknown">Year not shown by the website</string>
+    <string name="winter_nav">Winter training</string>
+    <string name="winter_mode">Winter mode</string>
+    <string name="winter_mode_error">Could not save winter mode.</string>
 </resources>

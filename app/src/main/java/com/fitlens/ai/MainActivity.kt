@@ -29,6 +29,7 @@ import com.fitlens.ai.data.GarminSyncScheduler
 import com.fitlens.ai.ui.DashboardScreen
 import com.fitlens.ai.ui.DashboardViewModel
 import com.fitlens.ai.ui.FitLensTheme
+import com.fitlens.ai.winter.data.WinterStore
 import com.fitlens.ai.ui.CalendarViewModel
 import com.fitlens.ai.data.CalendarEventStore
 import com.fitlens.ai.data.EventLinkImporter
@@ -54,10 +55,14 @@ class MainActivity : ComponentActivity() {
                 EmptyActivitySource(), EmptyNutritionSource(), SharedPreferencesImportedMetricsStore(applicationContext),
                 GarminPersonalApi(GarminPersonalKeyStore(applicationContext)),
             ), com.fitlens.ai.data.RunnerProfileStore(applicationContext),
-            onGarminConnectionChanged = { connected -> GarminSyncScheduler.setEnabled(applicationContext, connected) })
+            onGarminConnectionChanged = { connected -> GarminSyncScheduler.setEnabled(applicationContext, connected) },
+            winterReport = { today, bg -> com.fitlens.ai.winter.data.winterAnalysis(applicationContext, today, bg) })
         val calendarFactory = CalendarViewModel.Factory(CalendarEventStore(applicationContext), EventLinkImporter())
+        val winterStore = WinterStore(applicationContext)
         setContent {
-            FitLensTheme {
+            val winterEnabled by remember { winterStore.observeEnabled() }.collectAsStateWithLifecycle(false)
+            var winterSaving by remember { mutableStateOf(false) }
+            FitLensTheme(winter = winterEnabled) {
                 val model: DashboardViewModel = viewModel(factory = factory)
                 val calendarModel: CalendarViewModel = viewModel(factory = calendarFactory)
                 LifecycleResumeEffect(model) {
@@ -82,6 +87,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 DashboardScreen(
+                    winterEnabled = winterEnabled,
+                    winterSaving = winterSaving,
+                    onWinterModeChange = { enabled ->
+                        if (!winterSaving) {
+                            winterSaving = true
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        winterStore.update { it.copy(settings = it.settings.copy(enabled = enabled)) }
+                                    }
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    model.reportImportError(context.getString(R.string.winter_mode_error))
+                                } finally { winterSaving = false }
+                            }
+                        }
+                    },
                     state = model.state.collectAsStateWithLifecycle().value,
                     importMessage = model.importMessage.collectAsStateWithLifecycle().value,
                     garminConnected = model.garminConnected.collectAsStateWithLifecycle().value,
@@ -101,6 +124,7 @@ class MainActivity : ComponentActivity() {
                     onSyncGarmin = model::syncGarmin,
                     onDisconnectGarmin = model::disconnectGarmin,
                     onSyncHistory = { model.syncTrainingHistory() },
+                    onSyncWinterHistory = { model.syncTrainingHistory(90) },
                     onPrepareChatGptReport = model::prepareChatGptReport,
                     onOpenChatGpt = { openChatGpt(context, it) },
                     onDismissShareReport = model::dismissShareReport,

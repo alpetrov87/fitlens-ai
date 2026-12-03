@@ -26,6 +26,7 @@ class DashboardViewModel(
     private val repository: CsvImportRepository,
     private val runnerProfiles: com.fitlens.ai.data.RunnerProfileStore,
     private val onGarminConnectionChanged: (Boolean) -> Unit = {},
+    private val winterReport: (LocalDate, Boolean) -> String = { _, _ -> "" },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<DashboardState>(DashboardState.Loading)
     val state = mutableState.asStateFlow()
@@ -128,15 +129,28 @@ class DashboardViewModel(
                 val to = LocalDate.now()
                 val from = to.minusDays(29)
                 val history = withContext(Dispatchers.IO) {
-                    repository.syncTrainingHistory(30)
+                    if (repository.isGarminConnected()) {
+                        try {
+                            repository.syncTrainingHistory(30)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // Use the last imported snapshot if the service is unavailable.
+                        }
+                    }
                     GarminTrainingHistory(
                         repository.garminActivitiesBetween(from.toString(), to.toString()),
                         repository.garminRecoveryBetween(from.toString(), to.toString()),
                     )
                 }
                 mutableHistoryCount.value = history.activities.size
-                require(history.activities.isNotEmpty()) { com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_159) }
-                mutableShareReport.value = ChatGptShareReport.build(history.activities, history.recovery, event, runnerProfiles.all(), java.util.Locale.getDefault().language) + com.fitlens.ai.data.LocalizedText.nutritionReport()
+                val language = java.util.Locale.getDefault().language
+                val winter = withContext(Dispatchers.IO) { runCatching { winterReport(to, language == "bg") }.getOrDefault("") }
+                require(history.activities.isNotEmpty() || winter.isNotBlank()) {
+                    com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_159)
+                }
+                val report = ChatGptShareReport.build(history.activities, history.recovery, event, runnerProfiles.all(), language)
+                mutableShareReport.value = winter + report + com.fitlens.ai.data.LocalizedText.nutritionReport()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -196,11 +210,12 @@ class DashboardViewModel(
         private val repository: CsvImportRepository,
         private val runnerProfiles: com.fitlens.ai.data.RunnerProfileStore,
         private val onGarminConnectionChanged: (Boolean) -> Unit = {},
+        private val winterReport: (LocalDate, Boolean) -> String = { _, _ -> "" },
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(DashboardViewModel::class.java))
             @Suppress("UNCHECKED_CAST")
-            return DashboardViewModel(repository, runnerProfiles, onGarminConnectionChanged) as T
+            return DashboardViewModel(repository, runnerProfiles, onGarminConnectionChanged, winterReport) as T
         }
     }
 

@@ -24,7 +24,9 @@ internal val wellnessMetrics = linkedMapOf(
     "trainingLoad" to WellnessMetric("Натоварване на активността", "Activity training load", "Garmin"),
     "batteryImpact" to WellnessMetric("Промяна на Body Battery от активност", "Activity Body Battery change", "points"),
 )
-internal fun readWellness(json: JSONObject?): Map<String, Double> = wellnessMetrics.keys.mapNotNull { key ->
+private val additionalWellnessKeys = setOf("restingHr", "totalExpenditure", "hrvBaselineLow") + (1..5).map { "hrZone$it" }
+
+internal fun readWellness(json: JSONObject?): Map<String, Double> = (wellnessMetrics.keys + additionalWellnessKeys).mapNotNull { key ->
     val value = json?.opt(key) as? Number
     value?.toDouble()?.takeIf(Double::isFinite)?.let { key to it }
 }.toMap()
