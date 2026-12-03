@@ -54,7 +54,8 @@ class MainActivity : ComponentActivity() {
                 EmptyActivitySource(), EmptyNutritionSource(), SharedPreferencesImportedMetricsStore(applicationContext),
                 GarminPersonalApi(GarminPersonalKeyStore(applicationContext)),
             ), com.fitlens.ai.data.RunnerProfileStore(applicationContext),
-            onGarminConnectionChanged = { connected -> GarminSyncScheduler.setEnabled(applicationContext, connected) })
+            onGarminConnectionChanged = { connected -> GarminSyncScheduler.setEnabled(applicationContext, connected) },
+            winterReport = { today, bg -> com.fitlens.ai.winter.data.winterAnalysis(applicationContext, today, bg) })
         val calendarFactory = CalendarViewModel.Factory(CalendarEventStore(applicationContext), EventLinkImporter())
         setContent {
             FitLensTheme {
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     onSyncGarmin = model::syncGarmin,
                     onDisconnectGarmin = model::disconnectGarmin,
                     onSyncHistory = { model.syncTrainingHistory() },
+                    onSyncWinterHistory = { model.syncTrainingHistory(90) },
                     onPrepareChatGptReport = model::prepareChatGptReport,
                     onOpenChatGpt = { openChatGpt(context, it) },
                     onDismissShareReport = model::dismissShareReport,

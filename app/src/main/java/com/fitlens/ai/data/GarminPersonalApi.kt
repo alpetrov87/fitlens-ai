@@ -112,6 +112,8 @@ class GarminPersonalApi(
                 wellness = recovery[date]?.wellness.orEmpty() + buildMap {
                     wellnessValue(item, "weeklyAvg")?.let { put("hrvWeekly", it) }
                     wellnessValue(item, "lastNight5MinHigh")?.let { put("hrvHigh", it) }
+                    item.optJSONObject("baseline")?.let { wellnessValue(it, "balancedLow") }
+                        ?.let { put("hrvBaselineLow", it) }
                 })
         }
         fun addMetrics(date: String, metrics: Map<String, Double>) {
@@ -170,8 +172,16 @@ class GarminPersonalApi(
         } catch (_: IllegalStateException) { nutritionStatus = "unavailable"; null
         } catch (_: IllegalArgumentException) { nutritionStatus = "unavailable"; null
         } catch (_: org.json.JSONException) { nutritionStatus = "unavailable"; null }
+        val recovery = fetchRecovery(token, LocalDate.parse(date).minusDays(29).toString(), date).associateBy { it.date }.toMutableMap()
+        if (summary.date == date && summaryJson != null) {
+            val existing = recovery[date] ?: GarminRecoveryDay(date)
+            recovery[date] = existing.copy(wellness = existing.wellness + buildMap {
+                wellnessValue(summaryJson, "restingHeartRate")?.takeIf { it > 0 }?.let { put("restingHr", it) }
+                wellnessValue(summaryJson, "totalKilocalories")?.takeIf { it > 0 }?.let { put("totalExpenditure", it) }
+            })
+        }
         return GarminDayData(summary.copy(garminNutritionJson = nutrition?.json,
-            garminNutritionStatus = nutritionStatus), activities, fetchRecovery(token, LocalDate.parse(date).minusDays(29).toString(), date))
+            garminNutritionStatus = nutritionStatus), activities, recovery.values.toList())
     }
 
     private fun fetchActivities(token: String, startDate: String, endDate: String): List<GarminActivity> {
@@ -240,6 +250,9 @@ class GarminPersonalApi(
             wellness = buildMap {
                 listOf("aerobicTrainingEffect" to "aerobic", "anaerobicTrainingEffect" to "anaerobic", "activityTrainingLoad" to "trainingLoad").forEach { (source, key) ->
                     wellnessValue(this@toGarminActivity, source)?.let { put(key, it) }
+                }
+                for (zone in 1..5) {
+                    wellnessValue(this@toGarminActivity, "hrTimeInZone_$zone")?.let { put("hrZone$zone", it) }
                 }
                 optNullableDouble("differenceBodyBattery")?.takeIf { it.isFinite() }?.let { put("batteryImpact", it) }
             },
