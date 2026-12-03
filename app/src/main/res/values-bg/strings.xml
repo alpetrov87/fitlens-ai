@@ -405,4 +405,6 @@
 <string name="utmb_read_counts">Линкове към състезания: %1$d · разпознати таблични редове: %2$d</string>
 <string name="utmb_year_unknown">Годината не е показана в сайта</string>
     <string name="winter_nav">Зимна подготовка</string>
+    <string name="winter_mode">Зимен режим</string>
+    <string name="winter_mode_error">Зимният режим не можа да се запази.</string>
 </resources>

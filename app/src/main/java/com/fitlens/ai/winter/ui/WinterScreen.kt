@@ -133,7 +133,7 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                         }
                     }
                     2 -> WorkoutBuilder(current) { workout -> save { it.copy(workouts = it.workouts + workout) } }
-                    3 -> SettingsEditor(current.settings) { settings -> save { it.copy(settings = settings) } }
+                    3 -> SettingsEditor(current.settings) { settings -> save { it.copy(settings = settings.copy(enabled = it.settings.enabled)) } }
                 }
             }
         }
@@ -157,7 +157,7 @@ private fun TodayPanel(
     val name = if (location == Location.CITY) plan.settings.city else plan.settings.mountain
     val unknown = label("Unknown", "Неизвестно")
     val recovery = signals.recovery(today)
-    if (!plan.settings.enabled) Text(label("Enable winter mode in Settings to get recommendations.", "Включи зимния режим в Настройки за препоръки."))
+    if (!plan.settings.enabled) Text(label("Tap the snowflake at the top to enable winter recommendations.", "Докосни снежинката горе за зимни препоръки."))
     Field(time, label("Available minutes", "Налични минути")) { time = it.take(3) }
     val scores = listOf(null, 0, 1, 2, 3, 4)
     Choice(fatigue, scores, label("Fatigue (0–4)", "Умора (0–4)"), { it?.toString() ?: unknown }) { fatigue = it }

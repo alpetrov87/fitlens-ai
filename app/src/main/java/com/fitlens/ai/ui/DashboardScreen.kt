@@ -18,6 +18,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.res.stringResource
+import kotlin.random.Random
 import androidx.compose.ui.res.painterResource
 import com.fitlens.ai.R
 import androidx.compose.ui.graphics.Brush
@@ -56,6 +64,9 @@ fun DashboardScreen(
     onRefresh: () -> Unit,
     onImport: (CsvImportSource) -> Unit,
     onClearImports: () -> Unit,
+    winterEnabled: Boolean = false,
+    winterSaving: Boolean = false,
+    onWinterModeChange: (Boolean) -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf("home") }
     val snackbar = remember { SnackbarHostState() }
@@ -81,7 +92,8 @@ fun DashboardScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+            val snow = if (winterEnabled) Modifier.headerSnow() else Modifier
+            Row(Modifier.fillMaxWidth().then(snow).padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Image(painterResource(R.drawable.fitlens_logo), contentDescription = null,
                     modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.small))
@@ -98,6 +110,17 @@ fun DashboardScreen(
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.weight(1f))
+                val modeTitle = stringResource(R.string.winter_mode)
+                val modeTint = if (winterEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                Surface(shape = MaterialTheme.shapes.small,
+                    color = if (winterEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+                    Box(Modifier.size(48.dp)
+                        .semantics { contentDescription = modeTitle }
+                        .toggleable(winterEnabled, enabled = !winterSaving, role = Role.Switch, onValueChange = onWinterModeChange),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.AcUnit, contentDescription = null, tint = modeTint)
+                    }
+                }
                 if (garminConnected) Icon(Icons.Default.CheckCircle, contentDescription = com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_093),
                     tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
@@ -105,7 +128,7 @@ fun DashboardScreen(
             pageState.SaveableStateProvider(page) {
                 when (page) {
                     "mfp" -> MfpScreen()
-                    "winter" -> com.fitlens.ai.winter.ui.WinterScreen(listOf(state, historyBusy), garminConnected, historyBusy, onSyncWinterHistory)
+                    "winter" -> com.fitlens.ai.winter.ui.WinterScreen(listOf(state, historyBusy, winterEnabled), garminConnected, historyBusy, onSyncWinterHistory)
                     "runner" -> RunnerProfilesScreen()
                     "calendar" -> CalendarScreen(calendar, onAddEvent, onImportEventLink, onDeleteEvent, onRetryCalendar, catalogue, onLoadRaceCalendar)
                     "settings" -> SettingsScreen(garminConnected, garminBusy, onConnectGarmin, onSyncGarmin,
@@ -114,6 +137,25 @@ fun DashboardScreen(
                         onRefresh, { page = "settings" }, { page = "calendar" }, historyBusy,
                         reportBusy, shareReport, onPrepareChatGptReport, onOpenChatGpt, onDismissShareReport, { page = "mfp" }, { page = "winter" })
                 }
+            }
+        }
+    }
+}
+
+private val headerFlakes = Random(27).let { seed ->
+    List(32) { Triple(seed.nextFloat(), seed.nextFloat(), 0.6f + seed.nextFloat() * 1.8f) }
+}
+
+@Composable
+private fun Modifier.headerSnow(): Modifier {
+    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)
+    val frost = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
+    return drawBehind {
+        for ((x, y, radius) in headerFlakes) {
+            if (y < 0.2f || y > 0.77f || x in 0.42f..0.69f) {
+                val point = Offset(size.width * x, size.height * y)
+                drawCircle(ink, radius.dp.toPx(), point)
+                drawCircle(frost, radius.dp.toPx() * 0.55f, point)
             }
         }
     }

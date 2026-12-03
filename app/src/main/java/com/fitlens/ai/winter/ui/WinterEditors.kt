@@ -13,7 +13,6 @@ internal fun SettingsEditor(initial: Settings, save: (Settings) -> Unit) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var target by remember(initial) { mutableStateOf(initial.targetMinutes.toString()) }
     var max by remember(initial) { mutableStateOf(initial.maxMinutes.toString()) }
-    Toggle(label("Winter mode", "Зимен режим"), draft.enabled) { draft = draft.copy(enabled = it) }
     Choice(draft.goal, Goal.entries, label("Seasonal profile", "Сезонен профил"), {
         when (it) {
             Goal.MAINTENANCE -> label("Maintenance", "Поддържане")

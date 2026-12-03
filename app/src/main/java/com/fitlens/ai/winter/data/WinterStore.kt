@@ -1,6 +1,13 @@
 package com.fitlens.ai.winter.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import com.fitlens.ai.winter.domain.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,6 +18,16 @@ internal class WinterStore(context: Context) {
     private val prefs = context.getSharedPreferences("winter_training", Context.MODE_PRIVATE)
 
     fun load(): WinterPlan = prefs.getString("plan", null)?.let(::readPlan) ?: WinterPlan()
+
+    fun observeEnabled() = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "plan") trySend(Unit)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.map { runCatching { load().settings.enabled }.getOrDefault(false) }
+        .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     fun update(transform: (WinterPlan) -> WinterPlan): WinterPlan = synchronized(lock) {
         val plan = transform(load())

@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun FitLensTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun FitLensTheme(darkTheme: Boolean = isSystemInDarkTheme(), winter: Boolean = false, content: @Composable () -> Unit) {
     val colors = if (darkTheme) darkColorScheme(
         primary = Color(0xFFAACB98), onPrimary = Color(0xFF193B1D),
         primaryContainer = Color(0xFF2B4B30), onPrimaryContainer = Color(0xFFDEEDD2),
@@ -40,7 +40,22 @@ fun FitLensTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composabl
         outline = Color(0xFF7B8775), outlineVariant = Color(0xFFDADCCB),
         inverseSurface = Color(0xFF24352A), inverseOnSurface = Color(0xFFF2F4E6), inversePrimary = Color(0xFFAACB98),
     )
-    MaterialTheme(colorScheme = colors, shapes = Shapes(
+    val seasonalColors = when {
+        winter && darkTheme -> colors.copy(
+            background = Color(0xFF101A22), surface = Color(0xFF192630), surfaceVariant = Color(0xFF30414C),
+            surfaceContainerLowest = Color(0xFF0C151D), surfaceContainerLow = Color(0xFF15212A),
+            surfaceContainer = Color(0xFF1E2D38), surfaceContainerHigh = Color(0xFF283944),
+            surfaceContainerHighest = Color(0xFF30414C), outlineVariant = Color(0xFF40515D),
+        )
+        winter -> colors.copy(
+            background = Color(0xFFEBF3F8), surface = Color(0xFFF9FCFE), surfaceVariant = Color(0xFFE2EBF1),
+            surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF4F9FC),
+            surfaceContainer = Color(0xFFEAF2F7), surfaceContainerHigh = Color(0xFFE1EBF2),
+            surfaceContainerHighest = Color(0xFFD8E5ED), outlineVariant = Color(0xFFCCDCE5),
+        )
+        else -> colors
+    }
+    MaterialTheme(colorScheme = seasonalColors, shapes = Shapes(
         small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(20.dp), large = RoundedCornerShape(28.dp),
     ), content = content)
 }
