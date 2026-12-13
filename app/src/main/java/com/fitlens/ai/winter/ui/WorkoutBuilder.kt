@@ -57,6 +57,7 @@ internal fun WorkoutBuilder(plan: WinterPlan, save: (Workout) -> Unit) {
         }
         GarminWorkoutExport(workout, workout.valid(plan.settings))
     }
+    ChatWorkoutImport()
     Field(transfer, label("Workout JSON", "JSON на тренировка")) { transfer = it.take(100_000) }
     OutlinedButton(enabled = transfer.isNotBlank(), onClick = {
         val workout = runCatching { readWorkout(JSONObject(transfer)).copy(id = UUID.randomUUID().toString(), version = 1) }.getOrNull()

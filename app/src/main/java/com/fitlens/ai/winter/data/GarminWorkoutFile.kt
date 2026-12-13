@@ -1,5 +1,6 @@
 package com.fitlens.ai.winter.data
 
+import com.fitlens.ai.winter.domain.Step
 import com.fitlens.ai.winter.domain.StepKind
 import com.fitlens.ai.winter.domain.Workout
 import com.fitlens.ai.winter.domain.WorkoutKind
@@ -19,7 +20,11 @@ private const val WORKOUT_STEP = 27
 
 internal fun Workout.garminStepCount(): Int = blocks.sumOf { it.rounds * it.steps.size }
 
-internal fun Workout.garminFile(now: Instant = Instant.now()): ByteArray {
+internal fun Workout.garminFile(
+    now: Instant = Instant.now(),
+    exerciseFor: (Step) -> Pair<Int, Int>? = { null },
+    isCooldown: (Step) -> Boolean = { false },
+): ByteArray {
     val count = garminStepCount()
     require(count <= GARMIN_EXPORT_STEP_LIMIT)
     val timestamp = (now.epochSecond - FIT_EPOCH_SECONDS).coerceIn(0, 0xFFFFFFFEL).toInt()
@@ -35,12 +40,17 @@ internal fun Workout.garminFile(now: Instant = Instant.now()): ByteArray {
                 val intensity = when (step.kind) {
                     StepKind.WARMUP -> 2
                     StepKind.REST -> 1
-                    else -> 0
+                    else -> if (isCooldown(step)) 3 else 0
                 }
                 val notes = if (reps && step.unilateral) "${step.amount} repetitions per side" else ""
-                record(2, WORKOUT_STEP, u16Field(254, index++), textField(0, step.name),
+                val fields = mutableListOf(u16Field(254, index++), textField(0, step.name),
                     enumField(1, if (reps) 29 else 0), u32Field(2, duration), enumField(3, 2),
                     u32Field(4, 0), enumField(7, intensity), textField(8, notes))
+                exerciseFor(step)?.let { (category, exercise) ->
+                    fields += u16Field(10, category)
+                    fields += u16Field(11, exercise)
+                }
+                record(2, WORKOUT_STEP, *fields.toTypedArray())
             }
         }
     }.toByteArray()

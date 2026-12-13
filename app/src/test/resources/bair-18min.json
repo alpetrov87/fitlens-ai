@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "bAIr · 18 минути",
+  "sport": "hiit",
+  "warmupSeconds": 120,
+  "groups": [
+    {
+      "rounds": 4,
+      "steps": [
+        {"type":"exercise","exerciseId":"squat","seconds":40},
+        {"type":"rest","seconds":20},
+        {"type":"exercise","exerciseId":"push_up","seconds":40},
+        {"type":"rest","seconds":20},
+        {"type":"exercise","exerciseId":"lunge","seconds":40},
+        {"type":"rest","seconds":20},
+        {"type":"exercise","exerciseId":"plank","seconds":40},
+        {"type":"rest","seconds":20}
+      ]
+    }
+  ]
+}

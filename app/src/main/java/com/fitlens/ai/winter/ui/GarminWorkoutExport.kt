@@ -17,22 +17,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun GarminWorkoutExport(workout: Workout, valid: Boolean) {
+internal fun GarminWorkoutExport(workout: Workout, valid: Boolean, encode: () -> ByteArray = { workout.garminFile() }) {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
     var saved by remember(workout) { mutableStateOf<Boolean?>(null) }
     var busy by remember(workout) { mutableStateOf(false) }
     val withinLimit = workout.garminStepCount() <= GARMIN_EXPORT_STEP_LIMIT
-    val current by rememberUpdatedState(workout)
+    val currentEncoder by rememberUpdatedState(encode)
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) {
             busy = false
         } else {
-            val selected = current
+            val selected = currentEncoder
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
-                        val bytes = selected.garminFile()
+                        val bytes = selected()
                         checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
                     }
                     saved = true

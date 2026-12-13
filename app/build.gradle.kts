@@ -12,6 +12,11 @@ android {
         targetSdk = 35
         versionCode = System.getenv("FITLENS_VERSION_CODE")?.toInt() ?: 44
         versionName = "0.25.2"
+        val workoutGateway = providers.gradleProperty("fitlensWorkoutGateway").orElse("").get()
+        require(workoutGateway.isEmpty() || workoutGateway.matches(Regex("https://[a-zA-Z0-9.:-]+/[a-zA-Z0-9/_-]+"))) {
+            "fitlensWorkoutGateway must be an HTTPS URL with a path."
+        }
+        resValue("string", "fitlens_workout_gateway", workoutGateway)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val persistentKey = System.getenv("FITLENS_KEYSTORE_PATH")
