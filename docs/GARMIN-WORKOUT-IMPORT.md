@@ -14,9 +14,13 @@ The [JSON Schema](garmin-workout-v1.schema.json) describes the import format. Th
 | Strength reps | `type: "exercise"`, `exerciseId`, `reps` (1–100) | `secondsPerRep` (1–10, defaults to 3) |
 | Rest | `type: "rest"`, `seconds` (1–600) | |
 
-Supported exercise IDs and Garmin FIT profile mappings are `squat` (28, 61), `push_up` (22, 77), `lunge` (17, 32), and `plank` (19, 43, timed only). Repeated groups expand to a maximum of 50 steps and 120 minutes overall. Nested groups, unknown keys, and unrecognized exercises fail validation. This is a separate import format from the existing winter template JSON. It does not change template settings or MFP.
+Supported exercise IDs and Garmin FIT profile mappings are `squat` (28, 61), `push_up` (22, 77), `lunge` (17, 32), `plank` (19, 43, timed only), and `band_row` (37, 35). Repeated groups expand to a maximum of 50 steps and 120 minutes overall. Nested groups, unknown keys, and unrecognized exercises fail validation. This is a separate import format from the existing winter template JSON. It does not change template settings or MFP.
 
-## Garmin Connect upload configuration
+## Garmin Connect upload
+
+The in-app browser-session workflow uses Garmin's own sign-in and can run without a backend when the session probe succeeds. [Browser-session setup and limitations](GARMIN-WEB-WORKOUT.md)
+
+### Optional Garmin Training API gateway
 
 Garmin documents Personal API credentials as pull-only. The Personal API's workout route reads workouts linked to an activity. Garmin publishes workouts through its Training API under the appropriate developer program access. The repo has no Training API application credentials or upload backend. The existing Garmin authentication stays in place for Personal API reads. [Personal API schema](https://developer.garmin.com/gc-developer-program/personal/swagger-docs) · [Garmin Training API](https://developer.garmin.com/gc-developer-program/enterprise/training-api/)
 

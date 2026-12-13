@@ -1,9 +1,16 @@
 package com.fitlens.ai.winter.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.fitlens.ai.R
 import com.fitlens.ai.winter.data.*
@@ -23,6 +30,8 @@ internal fun ChatWorkoutImport() {
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<WorkoutUploadResult?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val address = stringResource(R.string.fitlens_workout_gateway)
     val gateway = remember(address) { workoutGatewayUrl(address)?.let(::GarminWorkoutUpload) }
 
@@ -59,9 +68,22 @@ internal fun ChatWorkoutImport() {
         }
     }
     reviewed.cooldownSeconds?.let { Text("Разпускане · $it сек") }
+    if (Build.VERSION.SDK_INT >= 28) {
+        Button(enabled = !busy, onClick = {
+            context.startActivity(Intent(context, GarminWebWorkoutActivity::class.java)
+                .putExtra(GarminWebWorkoutActivity.EXTRA_WORKOUT, paste))
+        }) { Text("Garmin Connect · вход и създаване") }
+    }
+    OutlinedButton(enabled = !busy, onClick = {
+        clipboard.setText(AnnotatedString(reviewed.garminChecklist()))
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GARMIN_WORKOUTS_PAGE)))
+        } catch (_: ActivityNotFoundException) {
+            failure = "Няма браузър. Стъпките на тренировката са копирани."
+        }
+    }) { Text("Копирай стъпките и отвори Garmin в браузър") }
     GarminWorkoutExport(export, !busy, reviewed::asFit)
     if (gateway == null) {
-        Text("Директното качване изисква конфигурирана услуга с достъп до Garmin Training API. Можеш да запазиш FIT файла за съвместим часовник.")
         return
     }
 

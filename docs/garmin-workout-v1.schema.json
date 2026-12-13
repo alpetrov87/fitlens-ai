@@ -48,7 +48,7 @@
       "required": ["type", "exerciseId", "seconds"],
       "properties": {
         "type": {"const": "exercise"},
-        "exerciseId": {"enum": ["squat", "push_up", "lunge", "plank"]},
+        "exerciseId": {"enum": ["squat", "push_up", "lunge", "plank", "band_row"]},
         "seconds": {"$ref": "#/$defs/seconds"}
       }
     },
@@ -58,7 +58,7 @@
       "required": ["type", "exerciseId", "reps"],
       "properties": {
         "type": {"const": "exercise"},
-        "exerciseId": {"enum": ["squat", "push_up", "lunge"]},
+        "exerciseId": {"enum": ["squat", "push_up", "lunge", "band_row"]},
         "reps": {"type": "integer", "minimum": 1, "maximum": 100},
         "secondsPerRep": {"type": "integer", "minimum": 1, "maximum": 10, "default": 3}
       }

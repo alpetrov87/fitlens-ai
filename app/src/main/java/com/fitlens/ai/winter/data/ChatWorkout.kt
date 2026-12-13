@@ -12,11 +12,15 @@ import java.security.MessageDigest
 
 internal enum class ChatSport { STRENGTH, HIIT }
 
-internal enum class GarminExercise(val id: String, val title: String, val category: Int, val exercise: Int) {
-    SQUAT("squat", "Клек", 28, 61),
-    PUSH_UP("push_up", "Лицева опора", 22, 77),
-    LUNGE("lunge", "Напад", 17, 32),
-    PLANK("plank", "Планк", 19, 43),
+internal enum class GarminExercise(
+    val id: String, val title: String, val category: Int, val exercise: Int,
+    val webCategory: String, val webExercise: String,
+) {
+    SQUAT("squat", "Клек", 28, 61, "SQUAT", "SQUAT"),
+    PUSH_UP("push_up", "Лицева опора", 22, 77, "PUSH_UP", "PUSH_UP"),
+    LUNGE("lunge", "Напад", 17, 32, "LUNGE", "LUNGE"),
+    PLANK("plank", "Планк", 19, 43, "PLANK", "PLANK"),
+    BAND_ROW("band_row", "Гребане с ластик", 37, 35, "BANDED_EXERCISES", "ROW"),
 }
 
 internal data class ChatStep(val step: Step, val exercise: GarminExercise? = null)
@@ -115,7 +119,7 @@ internal fun parseChatWorkout(raw: String): ChatWorkout {
                 "exercise" -> {
                     row.fields("type", "exerciseId", "seconds", "reps", "secondsPerRep")
                     val exercise = GarminExercise.entries.firstOrNull { it.id == row.opt("exerciseId") }
-                        ?: throw ChatWorkoutError("Неподдържано упражнение. Избери squat, push_up, lunge или plank.")
+                        ?: throw ChatWorkoutError("Неподдържано упражнение. Избери squat, push_up, lunge, plank или band_row.")
                     val step = if (row.has("reps") && !row.has("seconds") && sport == ChatSport.STRENGTH) {
                         if (exercise == GarminExercise.PLANK) throw ChatWorkoutError("Планкът трябва да е по време.")
                         Step(exercise.title, StepKind.REPS, row.number("reps", 1..100),

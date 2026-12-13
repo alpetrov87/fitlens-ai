@@ -63,6 +63,8 @@ jobs:
           fi
       - name: Check UTMB browser extraction fixtures
         run: node scripts/test-utmb-browser.cjs
+      - name: Check Garmin browser-session fixtures
+        run: node --test scripts/test-garmin-workout-session.cjs
       - name: Build, test and lint
         run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Upload debug APK
