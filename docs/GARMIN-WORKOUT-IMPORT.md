@@ -6,7 +6,7 @@ Choose **Запази Garmin FIT** to export the reviewed workout. On a device t
 
 ## JSON v1
 
-The root fields are `version` (1), `name` (1–80 characters), `sport` (`strength` or `hiit`), `warmupSeconds` (1–600), `groups` (1–12), and optional `cooldownSeconds` (1–600). Each group contains `rounds` (1–12) and a `steps` array (1–24). Each group needs at least one exercise. Edit the JSON and re-preview to make changes.
+The [JSON Schema](garmin-workout-v1.schema.json) describes the import format. The app also checks expanded duration and step count. The root fields are `version` (1), `name` (1–80 characters), `sport` (`strength` or `hiit`), `warmupSeconds` (1–600), `groups` (1–12), and optional `cooldownSeconds` (1–600). Each group contains `rounds` (1–12) and a `steps` array (1–24). Each group needs at least one exercise. Edit the JSON and re-preview to make changes.
 
 | Step | Required fields | Optional |
 | --- | --- | --- |
