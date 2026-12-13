@@ -46,6 +46,7 @@ internal fun WorkoutBuilder(plan: WinterPlan, save: (Workout) -> Unit) {
     val current = plan.workouts.groupBy(Workout::id).values.map { it.maxBy(Workout::version) }
 
     Text(label("Workout library", "Библиотека с тренировки"), style = MaterialTheme.typography.titleLarge)
+    ChatWorkoutImport()
     if (current.isEmpty()) Text(label("Create a workout or import a template you already use.", "Създай тренировка или импортирай шаблон, който използваш."))
     Button(onClick = { editing = null; showEditor = true; editorKey++ }) { Text(label("New workout", "Нова тренировка")) }
     current.forEach { workout ->
@@ -57,7 +58,6 @@ internal fun WorkoutBuilder(plan: WinterPlan, save: (Workout) -> Unit) {
         }
         GarminWorkoutExport(workout, workout.valid(plan.settings))
     }
-    ChatWorkoutImport()
     Field(transfer, label("Workout JSON", "JSON на тренировка")) { transfer = it.take(100_000) }
     OutlinedButton(enabled = transfer.isNotBlank(), onClick = {
         val workout = runCatching { readWorkout(JSONObject(transfer)).copy(id = UUID.randomUUID().toString(), version = 1) }.getOrNull()
