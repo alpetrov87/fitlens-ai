@@ -17,7 +17,14 @@ internal data class NutritionDay(
     val hasDiary: Boolean = true,
     val expenditure: Double? = null,
     val weight: Double? = null,
+    val sugar: Double? = null,
+    val fiber: Double? = null,
+    val alcoholCalories: Double? = null,
+    val confirmed: Boolean = false,
+    val activeCalories: Double? = null,
 ) {
+    val macroDifference: Double? get() = if (calories != null && protein != null && carbs != null && fat != null)
+        calories - (protein * 4 + carbs * 4 + fat * 9) else null
     val possiblyIncomplete: Boolean get() = loggedMeals < 3 || listOf(calories, protein, carbs, fat).any { it == null }
     // A total expenditure source already includes activity. MFP adjustments are not added.
     val balance: Double? get() = expenditure?.let { total -> calories?.takeUnless { possiblyIncomplete }?.minus(total) }
@@ -28,6 +35,9 @@ internal data class Signals(
     val recoveryDays: List<GarminRecoveryDay> = emptyList(),
     val nutrition: List<NutritionDay> = emptyList(),
     val eventDays: Long? = null,
+    val lastSync: java.time.Instant? = null,
+    val events: List<CalendarEvent> = emptyList(),
+    val historyWindow: Pair<LocalDate, LocalDate>? = null,
 ) {
     fun recovery(today: LocalDate): Recovery {
         val day = recoveryDays.firstOrNull { it.date == today.toString() }
@@ -94,22 +104,26 @@ internal fun GarminActivity.asWinterActivity(): RecordedActivity? {
         "cycl" in key || "bik" in key -> Sport.CYCLE
         "backcountry_ski" in key || "ski_tour" in key -> Sport.SKI_TOUR
         "ski" in key -> Sport.ALPINE_SKI
-        "strength" in key -> Sport.STRENGTH
+        "strength" in key || "functional" in key -> Sport.STRENGTH
+        "mobility" in key || "yoga" in key || "stretch" in key -> Sport.MOBILITY
+        "recovery" in key -> Sport.RECOVERY
         "hiit" in key -> Sport.HIIT
         else -> null
     }
     return RecordedActivity(activityId, date, sport, durationSeconds, distanceMeters, elevationGainMeters,
         averageHeartRate, wellness["aerobic"], wellness["trainingLoad"],
-        (1..5).mapNotNull { zone -> wellness["hrZone$zone"]?.let { zone to it } }.toMap())
+        (1..5).mapNotNull { zone -> wellness["hrZone$zone"]?.let { zone to it } }.toMap(), name, activityTypeKey, workoutId, workoutName,
+        runCatching { java.time.LocalDateTime.parse(startTimeLocal.replace(' ', 'T')) }.getOrNull(), exerciseNames, wellness["anaerobic"])
 }
 
 internal fun Signals.withBodyLogs(logs: Map<LocalDate, BodyLog>): Signals {
     val diary = nutrition.associateBy(NutritionDay::date)
+    val active = recoveryDays.associate { it.date to it.wellness["activeCalories"] }
     val expenditure = recoveryDays.mapNotNull { day -> day.wellness["totalExpenditure"]?.let { LocalDate.parse(day.date) to it } }.toMap()
     return copy(nutrition = (diary.keys + logs.keys + expenditure.keys).map { date ->
         val day = diary[date] ?: NutritionDay(date, null, null, null, null, 0, hasDiary = false)
         val log = logs[date]
-        day.copy(weight = log?.weight, expenditure = expenditure[date] ?: log?.totalExpenditure)
+        day.copy(weight = log?.weight, expenditure = expenditure[date] ?: log?.totalExpenditure, activeCalories = active[date.toString()])
     })
 }
 
@@ -119,7 +133,8 @@ internal fun loadSignals(context: Context, today: LocalDate): Signals {
     val diary = MfpHistoryStore(context).days().mapNotNull {
         val date = runCatching { LocalDate.parse(it.date) }.getOrNull() ?: return@mapNotNull null
         NutritionDay(date, it.totals["calories"], it.totals["protein"], it.totals["carbs"], it.totals["fat"],
-            it.foods.map(MfpFoodPreview::meal).filter(String::isNotBlank).distinct().size)
+            it.foods.map(MfpFoodPreview::meal).filter(String::isNotBlank).distinct().size,
+            sugar = it.totals["sugar"], fiber = it.totals["fiber"], alcoholCalories = it.totals["alcoholCalories"])
     }
     val csv = store.latestMyFitnessPal()?.let { metrics ->
         val date = runCatching { LocalDate.parse(metrics.date) }.getOrNull()
@@ -129,9 +144,10 @@ internal fun loadSignals(context: Context, today: LocalDate): Signals {
         }
     }
     val days = (diary + listOfNotNull(csv)).distinctBy(NutritionDay::date)
-    val event = CalendarEventStore(context).all().mapNotNull {
+    val events = CalendarEventStore(context).all()
+    val event = events.mapNotNull {
         runCatching { LocalDate.parse(it.date) }.getOrNull()
     }.filter { it >= today }.minOrNull()
     return Signals(store.activitiesBetween(from, today.toString()).mapNotNull(GarminActivity::asWinterActivity),
-        store.recoveryBetween(from, today.toString()), days, event?.let { ChronoUnit.DAYS.between(today, it) })
+        store.recoveryBetween(from, today.toString()), days, event?.let { ChronoUnit.DAYS.between(today, it) }, store.lastActivitySync(), events, store.activityHistoryWindow())
 }

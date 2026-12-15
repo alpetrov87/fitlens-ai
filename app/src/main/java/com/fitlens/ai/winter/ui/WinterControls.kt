@@ -69,6 +69,7 @@ internal fun equipmentName(value: Equipment): String = when (value) {
     Equipment.BIKE -> label("Bike", "Велосипед")
     Equipment.TRAINER -> label("Indoor bike", "Велоергометър")
     Equipment.SKIS -> label("Skis", "Ски")
+    Equipment.SUPPORT -> label("Stable high support", "Стабилна висока опора")
     Equipment.BANDS -> label("Bands", "Ластици")
 }
 

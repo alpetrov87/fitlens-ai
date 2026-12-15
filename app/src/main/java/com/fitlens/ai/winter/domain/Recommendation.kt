@@ -45,6 +45,7 @@ internal fun recommend(
     eventDays: Long?,
     weather: WeatherProvider,
     now: Instant,
+    reducedOverride: Boolean? = null,
 ): Advice {
     val rest = Option(Sport.REST, 0, Intensity.EASY)
     if (!settings.enabled) return Advice(rest, emptyList(), setOf(Reason.DISABLED), Confidence.LOW)
@@ -52,14 +53,14 @@ internal fun recommend(
     val recoveryKnown = listOf(recovery.sleepMinutes, recovery.hrv, recovery.restingHr, recovery.bodyBattery,
         recovery.recentLoad, fatigue, soreness).count { it != null }
     if (recoveryKnown == 0) reasons += Reason.UNKNOWN_RECOVERY
-    val reduced = (recovery.sleepMinutes ?: 360) < 360 ||
+    val reduced = reducedOverride ?: ((recovery.sleepMinutes ?: 360) < 360 ||
         (recovery.hrv != null && recovery.hrvLowerBaseline != null && recovery.hrv < recovery.hrvLowerBaseline) ||
         (recovery.restingHr != null && recovery.restingHrBaseline != null && recovery.restingHr > recovery.restingHrBaseline + 7) ||
         (recovery.recoveryHours ?: 0.0) > 24 || (recovery.bodyBattery ?: 100.0) < 25 ||
         (recovery.recentLoad != null && recovery.typicalTwoDayLoad != null &&
             recovery.recentLoad > recovery.typicalTwoDayLoad * 1.5) ||
         recovery.recentHardSession == true || (fatigue ?: 0) >= 3 || (soreness ?: 0) >= 3 ||
-        settings.goal == Goal.RECOVERY
+        settings.goal == Goal.RECOVERY)
     if (reduced) reasons += Reason.RECOVERY
     val eventNear = eventDays != null && eventDays in 0..2
     if (eventNear) reasons += Reason.EVENT

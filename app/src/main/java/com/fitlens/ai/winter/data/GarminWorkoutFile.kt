@@ -39,6 +39,7 @@ internal fun Workout.garminFile(
                 val duration = if (reps) step.amount * (if (step.unilateral) 2 else 1) else step.seconds() * 1000
                 val intensity = when (step.kind) {
                     StepKind.WARMUP -> 2
+                    StepKind.COOLDOWN -> 3
                     StepKind.REST -> 1
                     else -> if (isCooldown(step)) 3 else 0
                 }

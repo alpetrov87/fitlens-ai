@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
@@ -33,6 +34,7 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
     var saving by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var lastAdvice by remember(plan, signals) { mutableStateOf<AdaptiveAdvice?>(null) }
     var week by rememberSaveable { mutableIntStateOf(0) }
     var today by remember { mutableStateOf(LocalDate.now()) }
     LifecycleResumeEffect(Unit) {
@@ -74,8 +76,8 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label("Winter training", "Зимна подготовка"), style = MaterialTheme.typography.headlineSmall)
-        TabRow(tab) {
-            listOf(label("Today", "Днес"), label("Plan", "План"), label("Workouts", "Тренировки"), label("Settings", "Настройки"))
+        ScrollableTabRow(tab, edgePadding = 0.dp) {
+            listOf(label("Today", "Днес"), label("Plan", "План"), label("Workouts", "Тренировки"), label("Settings", "Настройки"), label("Balance", "Баланс"), label("Project Belly", "Project Belly"), label("Reports", "Отчети"))
                 .forEachIndexed { index, text -> Tab(selected = index == tab, onClick = { tab = index }, text = { Text(text) }) }
         }
         if (error) {
@@ -88,13 +90,19 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
             return@Column
         }
         if (saving || signals == null && !error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val cached = (signals ?: Signals()).withBodyLogs(current.bodyLogs)
+        val now = ZonedDateTime.now()
+        fun saveAdaptive(transform: (AdaptiveData) -> AdaptiveData) {
+            save { it.copy(adaptive = transform(it.adaptive)) }
+        }
         key(tab) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (tab) {
-                    0 -> TodayPanel(current, today, (signals ?: Signals()).withBodyLogs(current.bodyLogs), connected, syncing, sync,
+                    0 -> TodayPanel(current, today, cached, connected, syncing, sync,
+                        onAdvice = { lastAdvice = it },
                         saveLog = { log -> save { it.copy(bodyLogs = it.bodyLogs + (today to log)) } },
-                        apply = { option ->
+                        apply = { option, workout ->
                             save { stored ->
                                 val original = stored.session(today)
                                 if (original.activityId != null || original.status !in listOf(Status.PLANNED, Status.REPLACED)) {
@@ -105,11 +113,12 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                                         sport = option.sport, minutes = option.minutes, intensity = option.intensity,
                                         status = if (changed) Status.REPLACED else original.status,
                                         replaces = original.replaces ?: original.sport.takeIf { changed },
-                                        workoutId = original.workoutId.takeUnless { changed || option.minutes < original.minutes },
-                                        workoutVersion = original.workoutVersion.takeUnless { changed || option.minutes < original.minutes },
+                                        workoutId = workout?.id ?: original.workoutId.takeUnless { changed || option.minutes < original.minutes },
+                                        workoutVersion = workout?.version ?: original.workoutVersion.takeUnless { changed || option.minutes < original.minutes },
                                         followUp = option.followUp, followUpMinutes = option.followUpMinutes,
                                     )
-                                    stored.copy(sessions = stored.sessions + (today to next))
+                                    stored.copy(sessions = stored.sessions + (today to next), workouts =
+                                        if (workout != null && stored.workouts.none { it.id == workout.id }) stored.workouts + workout else stored.workouts)
                                 }
                             }
                         })
@@ -132,8 +141,16 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                             }
                         }
                     }
-                    2 -> WorkoutBuilder(current) { workout -> save { it.copy(workouts = it.workouts + workout) } }
-                    3 -> SettingsEditor(current.settings) { settings -> save { it.copy(settings = settings.copy(enabled = it.settings.enabled)) } }
+                    2 -> WorkoutBuilder(current, cached.activities, archive = { id, archived ->
+                        saveAdaptive { it.copy(archived = if (archived) it.archived + id else it.archived - id) }
+                    }) { workout -> save { it.copy(workouts = it.workouts + workout) } }
+                    3 -> {
+                        TrainingProfileEditor(current.adaptive.profile) { profile -> saveAdaptive { it.copy(profile = profile) } }
+                        SettingsEditor(current.settings) { settings -> save { it.copy(settings = settings.copy(enabled = it.settings.enabled)) } }
+                    }
+                    4 -> TrainingBalancePanel(current, cached, now, ::saveAdaptive)
+                    5 -> BodyCompositionPanel(current, cached, now, ::saveAdaptive)
+                    6 -> ReportPanel(current, cached, now, lastAdvice)
                 }
             }
         }
@@ -143,9 +160,11 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
 @Composable
 private fun TodayPanel(
     plan: WinterPlan, today: LocalDate, signals: Signals, connected: Boolean, syncing: Boolean,
-    sync: () -> Unit, saveLog: (BodyLog) -> Unit, apply: (Option) -> Unit,
+    sync: () -> Unit, onAdvice: (AdaptiveAdvice) -> Unit, saveLog: (BodyLog) -> Unit, apply: (Option, Workout?) -> Unit,
 ) {
-    var time by rememberSaveable { mutableStateOf("45") }
+    val profile = plan.adaptive.profile
+    var time by rememberSaveable { mutableStateOf((profile.availability[today.dayOfWeek] ?: profile.maxMinutes).toString()) }
+    var venue by rememberSaveable { mutableStateOf(Venue.ANY) }
     var fatigue by rememberSaveable { mutableStateOf<Int?>(null) }
     var soreness by rememberSaveable { mutableStateOf<Int?>(null) }
     var weather by remember { mutableStateOf(mapOf<Location, Weather>()) }
@@ -157,7 +176,12 @@ private fun TodayPanel(
     val name = if (location == Location.CITY) plan.settings.city else plan.settings.mountain
     val unknown = label("Unknown", "Неизвестно")
     val recovery = signals.recovery(today)
-    if (!plan.settings.enabled) Text(label("Tap the snowflake at the top to enable winter recommendations.", "Докосни снежинката горе за зимни препоръки."))
+    val now = ZonedDateTime.now()
+    val outcome = adapt(plan, signals, now, time.toIntOrNull() ?: 0, venue, WeatherProvider { manual[it] ?: weather[it] }, fatigue, soreness)
+    LaunchedEffect(outcome) { onAdvice(outcome) }
+    Text(label("Last Garmin activity sync", "Последна синхронизация на Garmin активности") +
+        " · ${signals.lastSync?.atZone(now.zone)?.toLocalDateTime() ?: unknown}")
+    Choice(venue, Venue.entries, label("Available today", "Налично днес"), { venueName(it) }) { venue = it }
     Field(time, label("Available minutes", "Налични минути")) { time = it.take(3) }
     val scores = listOf(null, 0, 1, 2, 3, 4)
     Choice(fatigue, scores, label("Fatigue (0–4)", "Умора (0–4)"), { it?.toString() ?: unknown }) { fatigue = it }
@@ -200,9 +224,14 @@ private fun TodayPanel(
             " · ${observation.feelsLike ?: unknown} °C / ${observation.wind ?: unknown} km/h / ${observation.precipitation ?: unknown} mm / ${observation.snow ?: unknown} cm / ${observation.iceRisk ?: unknown} / ${observation.daylight ?: unknown}")
     }
     Text(label("Verify terrain and current conditions locally before going out.", "Провери терена и актуалните местни условия преди излизане."))
-    if (plan.settings.enabled) {
-        val advice = recommend(plan.session(today), plan.settings, time.toIntOrNull() ?: 0, recovery, fatigue, soreness,
-            signals.eventDays, WeatherProvider { manual[it] ?: weather[it] }, Instant.now())
+    run {
+        val advice = outcome.advice
+        Text(label("Recovery", "Възстановяване") + " · " + readinessName(outcome.readiness.state) + " · " + qualityName(outcome.readiness.quality))
+        outcome.readiness.reasons.forEach { Text(recoveryReason(it)) }
+        Text("HRV 7 / 28 d · ${outcome.readiness.hrv7?.let(::displayNumber) ?: unknown} / ${outcome.readiness.hrv28?.let(::displayNumber) ?: unknown} · ${outcome.readiness.status ?: unknown}")
+        Text(label("Sleep score / stress", "Оценка на сън / стрес") + " · ${outcome.readiness.sleepScore ?: unknown} / ${outcome.readiness.stress ?: unknown}")
+        outcome.reasons.forEach { Text(adaptiveReason(it)) }
+        outcome.workout?.let { Text(it.name + if (it.trial) label(" · Trial", " · Тестова") else "") }
         Text(label("Recommendation", "Препоръка"), style = MaterialTheme.typography.titleMedium)
         Text(optionText(advice.primary), style = MaterialTheme.typography.titleMedium)
         Text(label("Data confidence", "Увереност според данните") + " · " + when (advice.confidence) {
@@ -213,9 +242,9 @@ private fun TodayPanel(
         advice.reasons.forEach { Text(reasonText(it)) }
         val session = plan.session(today)
         val editable = session.status in listOf(Status.PLANNED, Status.REPLACED) && session.activityId == null
-        Button(enabled = editable, onClick = { apply(advice.primary) }) { Text(label("Apply to today's plan", "Приложи към днешния план")) }
+        Button(enabled = editable, onClick = { apply(advice.primary, outcome.workout) }) { Text(label("Apply to today's plan", "Приложи към днешния план")) }
         advice.alternatives.forEach { option ->
-            OutlinedButton(enabled = editable, onClick = { apply(option) }) { Text(optionText(option)) }
+            OutlinedButton(enabled = editable, onClick = { apply(option, null) }) { Text(optionText(option)) }
         }
     }
     HorizontalDivider()
@@ -226,9 +255,10 @@ private fun TodayPanel(
         " · ${recovery.sleepMinutes ?: unknown} min / ${recovery.hrv ?: unknown} ms / ${recovery.restingHr ?: unknown} bpm / ${recovery.bodyBattery ?: unknown} / ${recovery.recentLoad ?: unknown}")
     Text(label("Nutrition today", "Хранене днес"), style = MaterialTheme.typography.titleMedium)
     val food = signals.nutrition.firstOrNull { it.date == today }
+    val confirmedBalance = if (today in plan.adaptive.confirmedDiary) food?.expenditure?.let { total -> food.calories?.minus(total) } else null
     Text(label("Intake / protein / carbs / fat / weight / energy balance", "Прием / протеин / въглехидрати / мазнини / тегло / енергиен баланс") +
-        " · ${food?.calories ?: unknown} kcal / ${food?.protein ?: unknown} g / ${food?.carbs ?: unknown} g / ${food?.fat ?: unknown} g / ${food?.weight ?: unknown} kg / ${food?.balance ?: unknown} kcal")
-    if (food?.possiblyIncomplete != false) Text(label("Diary coverage is incomplete or unconfirmed.", "Дневникът е непълен или покритието му не е потвърдено."))
+        " · ${food?.calories ?: unknown} kcal / ${food?.protein ?: unknown} g / ${food?.carbs ?: unknown} g / ${food?.fat ?: unknown} g / ${food?.weight ?: unknown} kg / ${confirmedBalance ?: unknown} kcal")
+    if (today !in plan.adaptive.confirmedDiary) Text(label("Diary coverage is incomplete or unconfirmed.", "Дневникът е непълен или покритието му не е потвърдено."))
     BodyLogEditor(plan.bodyLogs[today], saveLog)
     for (days in listOf(7, 28, 90)) TrendSummary(days, signals.trend(today, days))
 }
@@ -247,8 +277,8 @@ private fun TrendSummary(days: Int, trend: Trend) {
         " · ${value(trend.hrv)} ms / ${value(trend.restingHr)} bpm / ${value(trend.sleepMinutes)} min")
     Text(label("Mean intake / diary days / weight", "Среден прием / дни с дневник / тегло") +
         " · ${value(trend.calories)} kcal / ${trend.foodDays}/$days / ${value(trend.weight)} kg")
-    Text(label("Mean protein / carbs / fat / estimated balance", "Средно протеин / въглехидрати / мазнини / очакван баланс") +
-        " · ${value(trend.protein)} g / ${value(trend.carbs)} g / ${value(trend.fat)} g / ${value(trend.balance)} kcal")
+    Text(label("Mean protein / carbs / fat for covered days", "Средно протеин / въглехидрати / мазнини за покрити дни") +
+        " · ${value(trend.protein)} g / ${value(trend.carbs)} g / ${value(trend.fat)} g")
 }
 
 @Composable

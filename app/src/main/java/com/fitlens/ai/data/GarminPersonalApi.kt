@@ -177,6 +177,7 @@ class GarminPersonalApi(
             val existing = recovery[date] ?: GarminRecoveryDay(date)
             recovery[date] = existing.copy(wellness = existing.wellness + buildMap {
                 wellnessValue(summaryJson, "restingHeartRate")?.takeIf { it > 0 }?.let { put("restingHr", it) }
+                wellnessValue(summaryJson, "activeKilocalories")?.let { put("activeCalories", it) }
                 wellnessValue(summaryJson, "totalKilocalories")?.takeIf { it > 0 }?.let { put("totalExpenditure", it) }
             })
         }
@@ -247,6 +248,13 @@ class GarminPersonalApi(
             averageHeartRate = optNullableDouble("averageHR")?.toInt(),
             maxHeartRate = optNullableDouble("maxHR")?.toInt(),
             elevationGainMeters = optNullableDouble("elevationGain"),
+            workoutId = (opt("workoutId") as? Number)?.toLong()?.takeIf { it > 0 },
+            workoutName = (opt("workoutName") as? String)?.takeIf(String::isNotBlank),
+            exerciseNames = optJSONArray("exercises")?.let { rows ->
+                (0 until minOf(rows.length(), 100)).mapNotNull { index ->
+                    (rows.optJSONObject(index)?.opt("exerciseName") as? String)?.take(120)?.takeIf(String::isNotBlank)
+                }.toSet()
+            }.orEmpty(),
             wellness = buildMap {
                 listOf("aerobicTrainingEffect" to "aerobic", "anaerobicTrainingEffect" to "anaerobic", "activityTrainingLoad" to "trainingLoad").forEach { (source, key) ->
                     wellnessValue(this@toGarminActivity, source)?.let { put(key, it) }

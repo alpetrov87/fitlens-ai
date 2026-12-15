@@ -16,12 +16,14 @@ private data class StepDraft(
     val name: String = "", val kind: StepKind = StepKind.TIMED, val amount: String = "30",
     val tempo: String = "3", val unilateral: Boolean = false, val equipment: Equipment? = null,
     val restrictions: Set<Restriction> = emptySet(), val substitution: String = "",
+    val garmin: String = "", val execution: String = "",
+    val primary: Set<Muscle> = emptySet(), val secondary: Set<Muscle> = emptySet(),
 ) {
-    fun build() = Step(name.trim(), kind, amount.toInt(), tempo.toInt(), unilateral, equipment, restrictions, substitution.trim())
+    fun build() = Step(name.trim(), kind, amount.toInt(), tempo.toInt(), unilateral, equipment, restrictions, substitution.trim(), garmin.trim(), execution.trim(), primary, secondary)
 }
 private data class BlockDraft(val rounds: String = "1", val steps: List<StepDraft> = listOf(StepDraft(kind = StepKind.WARMUP, amount = "180"), StepDraft()))
 private fun Block.draft() = BlockDraft(rounds.toString(), steps.map {
-    StepDraft(it.name, it.kind, it.amount.toString(), it.secondsPerRep.toString(), it.unilateral, it.equipment, it.restrictions, it.substitution)
+    StepDraft(it.name, it.kind, it.amount.toString(), it.secondsPerRep.toString(), it.unilateral, it.equipment, it.restrictions, it.substitution, it.garminName, it.execution, it.primary, it.secondary)
 })
 private fun <T> List<T>.up(index: Int): List<T> = toMutableList().apply { add(index - 1, removeAt(index)) }
 
@@ -36,27 +38,46 @@ private fun kindName(kind: WorkoutKind) = when (kind) {
 }
 
 @Composable
-internal fun WorkoutBuilder(plan: WinterPlan, save: (Workout) -> Unit) {
+internal fun WorkoutBuilder(plan: WinterPlan, activities: List<RecordedActivity>, archive: (String, Boolean) -> Unit, save: (Workout) -> Unit) {
     var editing by remember { mutableStateOf<Workout?>(null) }
     var editorKey by remember { mutableIntStateOf(0) }
     var showEditor by remember { mutableStateOf(false) }
     var transfer by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    val current = plan.workouts.groupBy(Workout::id).values.map { it.maxBy(Workout::version) }
+    var showArchived by remember { mutableStateOf(false) }
+    val current = (plan.workouts + listOf(winterA())).groupBy(Workout::id).values.map { it.maxBy(Workout::version) }
 
     Text(label("Workout library", "Библиотека с тренировки"), style = MaterialTheme.typography.titleLarge)
     ChatWorkoutImport()
+    if (current.none { it.kind == WorkoutKind.BAIR_2_B }) Text(label(
+        "Winter B · draft focus: calves, hamstrings, glutes, upper back, single-leg balance, lateral stability and moderate core work.",
+        "Winter B · проект: прасци, задно бедро, седалище, горен гръб, баланс на един крак, странична стабилност и умерено натоварване на торса."))
     if (current.isEmpty()) Text(label("Create a workout or import a template you already use.", "Създай тренировка или импортирай шаблон, който използваш."))
     Button(onClick = { editing = null; showEditor = true; editorKey++ }) { Text(label("New workout", "Нова тренировка")) }
-    current.forEach { workout ->
+    Toggle(label("Show archived", "Покажи архивираните"), showArchived) { showArchived = it }
+    current.filter { (it.id in plan.adaptive.archived) == showArchived }.forEach { workout ->
+        val found = activities.distinctBy(RecordedActivity::id).filter { classify(it, plan).templateId == workout.id }
+            .sortedByDescending(RecordedActivity::date)
+        val trial = workout.trial && found.isEmpty()
+        if (trial) Text(label("Trial template", "Тестова тренировка") + (workout.targetRpe?.let { " · RPE $it/10" }.orEmpty()))
+        if (found.isNotEmpty()) {
+            Text(label("Recent executions", "Скорошни изпълнения") + " · ${found.size}")
+            found.take(3).forEach { row ->
+                val unknown = label("Unknown", "Неизвестно")
+                Text("${row.date} · ${row.seconds?.div(60)?.let { String.format("%.1f", it) } ?: unknown} min · HR ${row.heartRate ?: unknown} · TE ${row.aerobicEffect ?: unknown} · Load ${row.load ?: unknown}")
+            }
+        }
+        TextButton(onClick = { archive(workout.id, !showArchived) }) {
+            Text(if (showArchived) label("Restore", "Възстанови") else label("Archive", "Архивирай"))
+        }
         Text("${workout.name} · ${kindName(workout.kind)} · v${workout.version} · ${workout.seconds() / 60}:${(workout.seconds() % 60).toString().padStart(2, '0')}")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { editing = workout; showEditor = true; editorKey++ }) { Text(label("Edit", "Редакция")) }
             TextButton(onClick = { editing = workout.copy(id = UUID.randomUUID().toString(), version = 1); showEditor = true; editorKey++ }) { Text(label("Duplicate", "Дублирай")) }
             TextButton(onClick = { clipboard.setText(AnnotatedString(writeWorkout(workout).toString(2))) }) { Text(label("Copy JSON", "Копирай JSON")) }
         }
-        GarminWorkoutExport(workout, workout.valid(plan.settings))
+        if (!showArchived) GarminWorkoutExport(workout, workout.valid(plan.settings))
     }
     Field(transfer, label("Workout JSON", "JSON на тренировка")) { transfer = it.take(100_000) }
     OutlinedButton(enabled = transfer.isNotBlank(), onClick = {
@@ -79,17 +100,19 @@ private fun WorkoutEditor(initial: Workout?, settings: Settings, existing: Boole
     var kind by remember { mutableStateOf(initial?.kind ?: WorkoutKind.CUSTOM) }
     var difficulty by remember { mutableStateOf(initial?.difficulty ?: Intensity.MODERATE) }
     var progression by remember { mutableStateOf((initial?.weeklySeconds ?: 0).toString()) }
+    var trial by remember { mutableStateOf(initial?.trial ?: (initial?.kind == WorkoutKind.BAIR_2_B)) }
     var week by remember { mutableStateOf("0") }
     var blocks by remember { mutableStateOf(initial?.blocks?.map(Block::draft) ?: listOf(BlockDraft())) }
     val previewWeek = week.toIntOrNull()?.takeIf { it in 0..52 }
     val workout = runCatching {
         Workout(id, if (existing) initial!!.version + 1 else 1, name.trim(), kind, difficulty, progression.toInt(),
-            blocks.map { block -> Block(block.rounds.toInt(), block.steps.map(StepDraft::build)) })
+            blocks.map { block -> Block(block.rounds.toInt(), block.steps.map(StepDraft::build)) }, initial?.targetRpe, trial)
     }.getOrNull()
     val valid = workout != null && previewWeek != null && workout.valid(settings, previewWeek)
     HorizontalDivider()
     Field(name, label("Workout name", "Име на тренировката")) { name = it.take(120) }
-    Choice(kind, WorkoutKind.entries, label("Template", "Шаблон"), { kindName(it) }) { kind = it }
+    Choice(kind, WorkoutKind.entries, label("Template", "Шаблон"), { kindName(it) }) { kind = it; if (it == WorkoutKind.BAIR_2_B) trial = true }
+    Toggle(label("Trial version", "Тестова версия"), trial) { trial = it }
     Choice(difficulty, Intensity.entries, label("Difficulty", "Трудност"), { intensityName(it) }) { difficulty = it }
     Field(progression, label("Extra seconds per work step per week", "Допълнителни секунди на работна стъпка за седмица")) { progression = it }
     Field(week, label("Preview week (0–52)", "Седмица за преглед (0–52)")) { week = it }
@@ -127,9 +150,25 @@ private fun WorkoutEditor(initial: Workout?, settings: Settings, existing: Boole
 @Composable
 private fun StepEditor(step: StepDraft, update: (StepDraft) -> Unit) {
     Field(step.name, label("Exercise or step", "Упражнение или стъпка")) { update(step.copy(name = it.take(120))) }
+    var details by remember { mutableStateOf(false) }
+    TextButton(onClick = { details = !details }) { Text(label("Exercise details and muscles", "Детайли и мускули")) }
+    if (details) {
+        Field(step.garmin, label("Garmin exercise name", "Име на упражнението в Garmin")) { update(step.copy(garmin = it.take(120))) }
+        Field(step.execution, label("Actual execution", "Реално изпълнение")) { update(step.copy(execution = it.take(400))) }
+        for (muscle in Muscle.entries) {
+            val name = muscleName(muscle)
+            Toggle(label("Primary", "Основен") + " · $name", muscle in step.primary) {
+                update(step.copy(primary = if (it) step.primary + muscle else step.primary - muscle))
+            }
+            Toggle(label("Secondary", "Вторичен") + " · $name", muscle in step.secondary) {
+                update(step.copy(secondary = if (it) step.secondary + muscle else step.secondary - muscle))
+            }
+        }
+    }
     Choice(step.kind, StepKind.entries, label("Step type", "Вид стъпка"), {
         when (it) {
             StepKind.WARMUP -> label("Warmup", "Загрявка")
+            StepKind.COOLDOWN -> label("Cooldown", "Разпускане")
             StepKind.TIMED -> label("Timed", "По време")
             StepKind.REPS -> label("Repetitions", "Повторения")
             StepKind.REST -> label("Rest", "Почивка")
@@ -140,7 +179,7 @@ private fun StepEditor(step: StepDraft, update: (StepDraft) -> Unit) {
         Field(step.tempo, label("Seconds per rep", "Секунди на повторение")) { update(step.copy(tempo = it)) }
         Toggle(label("Reps per side", "Повторения на страна"), step.unilateral) { update(step.copy(unilateral = it)) }
     }
-    Choice(step.equipment, listOf(null, Equipment.BANDS), label("Equipment", "Оборудване"), {
+    Choice(step.equipment, listOf(null, Equipment.BANDS, Equipment.SUPPORT), label("Equipment", "Оборудване"), {
         if (it == null) label("Bodyweight", "Собствено тегло") else equipmentName(it)
     }) { update(step.copy(equipment = it)) }
     Toggle(label("Plank", "Планк"), Restriction.PLANK in step.restrictions) {

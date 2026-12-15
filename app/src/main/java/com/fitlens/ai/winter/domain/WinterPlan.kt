@@ -5,7 +5,7 @@ import java.time.LocalDate
 
 internal enum class Goal { MAINTENANCE, BASE, STRENGTH, WEIGHT, RECOVERY }
 internal enum class Intensity { EASY, MODERATE, HARD }
-internal enum class Equipment { SHOES, POOL, BIKE, TRAINER, SKIS, BANDS }
+internal enum class Equipment { SHOES, POOL, BIKE, TRAINER, SKIS, BANDS, SUPPORT }
 internal enum class Status { PLANNED, COMPLETED, SKIPPED, REPLACED }
 internal enum class Sport(val aerobic: Boolean, val muscular: Boolean, val outdoors: Boolean, val equipment: Equipment?) {
     TRAIL(true, true, true, Equipment.SHOES),
@@ -77,6 +77,7 @@ internal data class WinterPlan(
     val sessions: Map<LocalDate, Session> = emptyMap(),
     val workouts: List<Workout> = emptyList(),
     val bodyLogs: Map<LocalDate, BodyLog> = emptyMap(),
+    val adaptive: AdaptiveData = AdaptiveData(),
 ) {
     fun session(date: LocalDate): Session = sessions[date] ?: settings.weekly.getValue(date.dayOfWeek).let {
         Session(date, it, if (it == Sport.REST) 0 else if (it.outdoors || it == Sport.SWIM) 40 else settings.targetMinutes)

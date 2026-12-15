@@ -39,7 +39,9 @@ internal fun parseMfpDiary(html: String, url: String, date: String): MfpDiaryPre
     val rows = tables.flatMap { table -> table.select("tr").filter { it.closest("table") == table } }
     val documentDate = document.selectFirst("[data-diary-date]")?.attr("data-diary-date")?.takeIf { it.isNotBlank() }
     if (!isMfpDiaryForDate(url, date, documentDate)) throw MfpDiaryDateMismatch()
-    fun key(text: String): String? = when (text.lowercase(java.util.Locale.ROOT).trim()
+    fun key(text: String): String? = if (text.trim().matches(
+        Regex("(?:alcohol|алкохол)\\s*\\(?(?:kcal|ккал)\\)?", RegexOption.IGNORE_CASE))) "alcoholCalories"
+        else when (text.lowercase(java.util.Locale.ROOT).trim()
         .replace(Regex("[\\s\\u00a0]+"), " ")
         .replace(Regex("\\s*\\(?(?:kcal|cal|mg|g|grams|ккал|мг|г)\\)?$"), "").trim()) {
         "calories", "калории" -> "calories"

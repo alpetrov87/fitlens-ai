@@ -1,0 +1,23 @@
+# Adaptive Winter Training & Body Composition
+
+## Manual verification
+
+1. Open **Home → Winter training → Settings**. Set a training mode, goals, equipment, venue, preferred sports and weekly targets, and day-by-day availability. The example profile fills the editor for review. Choose Save to use it. Home workout target and cap remain in the existing seasonal settings (18/20 minutes by default).
+2. Open **Today** and sync 90 days from Garmin if connected. Pick today's venue and available minutes. Check the recovery state, signals, recommendation and up to two alternatives. Try zero available minutes, no pool access, and high fatigue. Apply a recommendation only if you want to add it to the plan.
+3. In **Workouts**, open **bAIr 2.0 Winter A**. It has a 180-second warmup, three 270-second circuits, two 30-second recovery breaks and a 30-second cooldown. Choose stable high support in Settings if you have the equipment for the incline push-up. Editing records a new version. Archive hides a workout from suggestions and planning while retaining history. Winter B can be created as a trial template and kept out of suggestions until reviewed.
+4. In **Balance**, classify an imported activity and optionally save its workout ID or normalized name as an alias. Link an activity to a workout or use the existing plan linkage. Save RPE and optional feedback, sync again, and verify that the same Garmin activity ID is counted only once. Switch between 48 hours, seven and 28 days in the muscle list.
+5. In **Project Belly**, enter a date and time, measurements and optional conditions. Example numbers require an explicit prefill action and a separate save. Add a second measurement and inspect the history, graphs and weight trend. Confirm diary completion only for days you actually finished recording.
+6. In **Reports**, select Compact or Full, choose Markdown or text, generate, preview, then copy or share. The Home report still includes the existing detailed Garmin/MFP sections. For the offline check, turn on airplane mode and repeat the report generation and recommendation on the last cached sync. Existing Garmin and MFP sign-in flows stay in their respective screens.
+
+## Local data and migration
+
+The app already used versioned JSON in private SharedPreferences for winter plans and imported metrics. Winter schema 2 adds an optional adaptive section for the profile, aliases, measurements, body targets, feedback, diary confirmations and archive flags. Schema 0 and 1 still load with defaults for the new fields. Existing schedules, linked activities, template versions and daily weight/expenditure logs retain their data. Legacy daily weights participate in the body history as date-only entries placed at midnight. Workout JSON v1 gains optional exercise metadata and a cooldown step. Existing v1 templates without these fields still load.
+
+The existing Garmin cache keeps its storage keys and reads older records without workout metadata, exercise names or sync timestamps. A new successful history write records the requested interval, and stored activities are deduplicated by Garmin ID. MFP cache schema and account login are unchanged. The diary parser only reads alcohol calories from an explicit alcohol column labelled with calorie units.
+
+## Data limits
+
+- Garmin Personal API activity summaries can omit workout IDs, exercise names, HR-zone time, sleep, HRV, Body Battery, resting pulse and load. Muscle coverage uses locally mapped exercise names first and a recognized saved template when available. Coverage counts sessions involving each muscle and cannot measure fatigue. Unmapped activities stay unknown.
+- The app distinguishes fresh imports from missing and stale evidence where timestamps are available. Activity totals are deduplicated and distinguish a covered empty history window from a cache with unknown coverage. A request window is evidence of what the provider returned, not independent proof it returned every activity. HR coverage divides known zone time by recorded duration.
+- In the adaptive reports and body composition screen, an imported diary day remains partial until the user confirms it. Recorded intake, total expenditure and active calories are distinct. The estimate uses intake minus total expenditure once, on confirmed days where both exist. Macro residual includes any unallocated energy and is not an alcohol estimate. MFP may omit nutrients or entire days.
+- Recommendations are local heuristics. The app does not directly measure body fat, muscle fatigue or a clinical recovery condition. Garmin server behavior, actual phone UI, MFA and device sync require hands-on account testing.

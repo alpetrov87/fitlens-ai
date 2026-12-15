@@ -52,6 +52,9 @@ data class GarminActivity(
     val maxHeartRate: Int?,
     val elevationGainMeters: Double?,
     val wellness: Map<String, Double> = emptyMap(),
+    val workoutId: Long? = null,
+    val workoutName: String? = null,
+    val exerciseNames: Set<String> = emptySet(),
 )
 
 data class GarminRecoveryDay(

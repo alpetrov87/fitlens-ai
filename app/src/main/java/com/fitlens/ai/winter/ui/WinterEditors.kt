@@ -100,7 +100,7 @@ internal fun SessionEditor(
     Choice(status, Status.entries, label("Status", "Статус"), { statusName(it) }) { status = it }
     val home = listOf(Sport.STRENGTH, Sport.CALISTHENICS, Sport.BANDS, Sport.HIIT)
     if (sport in home) {
-        val options = plan.workouts.groupBy(Workout::id).values.map { it.maxBy(Workout::version) }.filter { it.valid(plan.settings) }
+        val options = plan.workouts.filter { it.id !in plan.adaptive.archived }.groupBy(Workout::id).values.map { it.maxBy(Workout::version) }.filter { it.valid(plan.settings) }
         Choice(workout, listOf(null) + options, label("Workout", "Тренировка"), {
             it?.let { item -> "${item.name} · v${item.version}" } ?: label("None", "Без шаблон")
         }) {

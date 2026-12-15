@@ -14,6 +14,13 @@ internal data class RecordedActivity(
     val aerobicEffect: Double?,
     val load: Double?,
     val hrZonesSeconds: Map<Int, Double> = emptyMap(),
+    val name: String = "",
+    val type: String = "",
+    val workoutId: Long? = null,
+    val workoutName: String? = null,
+    val startedAt: java.time.LocalDateTime? = null,
+    val exerciseNames: Set<String> = emptySet(),
+    val anaerobicEffect: Double? = null,
 )
 
 internal fun matchCandidates(plan: WinterPlan, session: Session, activities: List<RecordedActivity>): List<RecordedActivity> {

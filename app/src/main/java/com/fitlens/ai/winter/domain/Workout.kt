@@ -3,7 +3,7 @@ package com.fitlens.ai.winter.domain
 import java.util.UUID
 
 internal enum class WorkoutKind { CUSTOM, BAIR_A, BAIR_B, BAIR_2_A, BAIR_2_B, HIIT }
-internal enum class StepKind { WARMUP, TIMED, REPS, REST }
+internal enum class StepKind { WARMUP, TIMED, REPS, REST, COOLDOWN }
 internal enum class Restriction { PLANK, HEAVY_CORE }
 
 internal data class Step(
@@ -15,6 +15,10 @@ internal data class Step(
     val equipment: Equipment? = null,
     val restrictions: Set<Restriction> = emptySet(),
     val substitution: String = "",
+    val garminName: String = "",
+    val execution: String = "",
+    val primary: Set<Muscle> = emptySet(),
+    val secondary: Set<Muscle> = emptySet(),
 ) {
     init { require(name.isNotBlank() && name.length <= 120 && amount in 1..1200 && secondsPerRep in 1..30 && substitution.length <= 120) }
 
@@ -33,6 +37,8 @@ internal data class Workout(
     val difficulty: Intensity = Intensity.MODERATE,
     val weeklySeconds: Int = 0,
     val blocks: List<Block>,
+    val targetRpe: Int? = null,
+    val trial: Boolean = false,
 ) {
     init {
         require(id.isNotBlank() && id.length <= 120 && version in 1 until Int.MAX_VALUE)

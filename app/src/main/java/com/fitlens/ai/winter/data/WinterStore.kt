@@ -46,13 +46,14 @@ private inline fun <reified T : Enum<T>> JSONArray.enums(): Set<T> =
 
 internal fun writeWorkout(workout: Workout): JSONObject = JSONObject()
     .put("schema", 1).put("id", workout.id).put("version", workout.version).put("name", workout.name)
-    .put("kind", workout.kind.name).put("difficulty", workout.difficulty.name).put("weeklySeconds", workout.weeklySeconds)
+    .put("kind", workout.kind.name).put("difficulty", workout.difficulty.name).put("weeklySeconds", workout.weeklySeconds).put("targetRpe", workout.targetRpe).put("trial", workout.trial)
     .put("blocks", JSONArray(workout.blocks.map { block ->
         JSONObject().put("rounds", block.rounds).put("steps", JSONArray(block.steps.map {
             JSONObject().put("name", it.name).put("kind", it.kind.name).put("amount", it.amount)
                 .put("secondsPerRep", it.secondsPerRep).put("unilateral", it.unilateral)
                 .put("equipment", it.equipment?.name).put("restrictions", JSONArray(it.restrictions.map(Restriction::name)))
-                .put("substitution", it.substitution)
+                .put("substitution", it.substitution).put("garminName", it.garminName).put("execution", it.execution)
+                .put("primary", JSONArray(it.primary.map { m -> m.name })).put("secondary", JSONArray(it.secondary.map { m -> m.name }))
         }))
     }))
 
@@ -62,12 +63,15 @@ internal fun readWorkout(json: JSONObject): Workout {
         id = json.getString("id"), version = json.getInt("version"), name = json.getString("name"),
         kind = enumValueOf(json.getString("kind")), difficulty = enumValueOf(json.getString("difficulty")),
         weeklySeconds = json.optInt("weeklySeconds"),
+        targetRpe = (json.opt("targetRpe") as? Number)?.toInt(), trial = json.optBoolean("trial"),
         blocks = json.getJSONArray("blocks").objects { block ->
             Block(block.getInt("rounds"), block.getJSONArray("steps").objects {
                 Step(it.getString("name"), enumValueOf(it.getString("kind")), it.getInt("amount"),
                     it.optInt("secondsPerRep", 3), it.optBoolean("unilateral"),
                     it.optString("equipment").takeIf(String::isNotBlank)?.let(Equipment::valueOf),
-                    it.optJSONArray("restrictions")?.enums() ?: emptySet(), it.optString("substitution"))
+                    it.optJSONArray("restrictions")?.enums() ?: emptySet(), it.optString("substitution"), it.optString("garminName"), it.optString("execution"),
+                    it.optJSONArray("primary").strings().map(Muscle::valueOf).toSet(),
+                    it.optJSONArray("secondary").strings().map(Muscle::valueOf).toSet())
             })
         },
     )
@@ -75,7 +79,7 @@ internal fun readWorkout(json: JSONObject): Workout {
 
 internal fun writePlan(plan: WinterPlan): JSONObject {
     val settings = plan.settings
-    return JSONObject().put("schema", 1).put("settings", JSONObject()
+    return JSONObject().put("schema", 2).put("adaptive", writeAdaptive(plan.adaptive)).put("settings", JSONObject()
         .put("enabled", settings.enabled).put("goal", settings.goal.name)
         .put("weekly", JSONObject(settings.weekly.mapKeys { it.key.name }.mapValues { it.value.name }))
         .put("equipment", JSONArray(settings.equipment.map(Equipment::name)))
@@ -95,7 +99,7 @@ internal fun writePlan(plan: WinterPlan): JSONObject {
 
 internal fun readPlan(text: String): WinterPlan {
     val json = JSONObject(text)
-    require(json.optInt("schema", 0) in 0..1)
+    require(json.optInt("schema", 0) in 0..2)
     val raw = json.optJSONObject("settings") ?: JSONObject()
     val weekly = raw.optJSONObject("weekly")
     val settings = Settings(
@@ -115,5 +119,5 @@ internal fun readPlan(text: String): WinterPlan {
     }?.associateBy(Session::date).orEmpty(), json.optJSONArray("workouts")?.objects(::readWorkout).orEmpty(), json.optJSONArray("bodyLogs")?.objects {
         LocalDate.parse(it.getString("date")) to BodyLog((it.opt("weight") as? Number)?.toDouble(),
             (it.opt("expenditure") as? Number)?.toDouble())
-    }?.toMap().orEmpty())
+    }?.toMap().orEmpty(), readAdaptive(json.optJSONObject("adaptive")))
 }

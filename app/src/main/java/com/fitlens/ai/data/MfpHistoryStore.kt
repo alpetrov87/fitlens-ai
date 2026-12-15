@@ -54,7 +54,7 @@ internal class MfpHistoryStore(context: Context) {
                 val meals = day.foods.map { it.meal }.distinct()
                 appendLine("Meals: ${meals.joinToString(", ").replace(Regex("[\\r\\n]"), " ").take(600)} | foods: ${day.foods.size}")
             }
-            appendLine(if (language == "bg") "calories=kcal; carbs/protein/fat/sugar/fiber=g; sodium/potassium=mg. Не добавяй повторно калориите от Garmin. Съпостави храненето с натоварването и възстановяването." else "calories=kcal; carbs/protein/fat/sugar/fiber=g; sodium/potassium=mg. Do not double-count Garmin calories. Compare nutrition with training and recovery.")
+            appendLine(if (language == "bg") "calories/alcoholCalories=kcal; carbs/protein/fat/sugar/fiber=g; sodium/potassium=mg. Не добавяй повторно калориите от Garmin. Съпостави храненето с натоварването и възстановяването." else "calories/alcoholCalories=kcal; carbs/protein/fat/sugar/fiber=g; sodium/potassium=mg. Do not double-count Garmin calories. Compare nutrition with training and recovery.")
         }
     }
 }
