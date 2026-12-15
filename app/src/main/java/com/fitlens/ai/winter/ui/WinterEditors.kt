@@ -8,12 +8,14 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.ceil
 
+internal enum class SeasonSection { MODE, WEEK, EQUIPMENT, RESTRICTIONS, TIME, WEATHER }
+
 @Composable
-internal fun SettingsEditor(initial: Settings, save: (Settings) -> Unit) {
+internal fun SettingsEditor(initial: Settings, section: SeasonSection, save: (Settings) -> Unit) {
     var draft by remember(initial) { mutableStateOf(initial) }
     var target by remember(initial) { mutableStateOf(initial.targetMinutes.toString()) }
     var max by remember(initial) { mutableStateOf(initial.maxMinutes.toString()) }
-    Choice(draft.goal, Goal.entries, label("Seasonal profile", "Сезонен профил"), {
+    if (section == SeasonSection.MODE) Choice(draft.goal, Goal.entries, label("Seasonal profile", "Сезонен профил"), {
         when (it) {
             Goal.MAINTENANCE -> label("Maintenance", "Поддържане")
             Goal.BASE -> label("Base Building", "Аеробна основа")
@@ -22,24 +24,34 @@ internal fun SettingsEditor(initial: Settings, save: (Settings) -> Unit) {
             Goal.RECOVERY -> label("Recovery", "Възстановяване")
         }
     }) { draft = draft.copy(goal = it) }
+    if (section == SeasonSection.WEEK) {
     Text(label("Weekly defaults", "Седмичен график по подразбиране"), style = MaterialTheme.typography.titleMedium)
     draft.weekly.forEach { (day, sport) ->
         Choice(sport, Sport.entries, day.getDisplayName(TextStyle.FULL, Locale.getDefault()), { sportName(it) }) {
             draft = draft.copy(weekly = draft.weekly + (day to it))
         }
     }
+    }
+    if (section == SeasonSection.EQUIPMENT) {
     Text(label("Available equipment and facilities", "Налично оборудване и съоръжения"), style = MaterialTheme.typography.titleMedium)
     Equipment.entries.forEach { item ->
         Toggle(equipmentName(item), item in draft.equipment) { enabled ->
             draft = draft.copy(equipment = if (enabled) draft.equipment + item else draft.equipment - item)
         }
     }
+    }
+    if (section == SeasonSection.RESTRICTIONS) {
     Toggle(label("Exclude plank", "Изключи планк"), draft.avoidPlank) { draft = draft.copy(avoidPlank = it) }
     Toggle(label("Exclude heavy core loading", "Изключи силно натоварване на торса"), draft.avoidHeavyCore) { draft = draft.copy(avoidHeavyCore = it) }
+    }
+    if (section == SeasonSection.TIME) {
     Field(target, label("Home workout target (min)", "Цел за домашна тренировка (мин)")) { target = it }
     Field(max, label("Home limit (5–20 min)", "Домашен лимит (5–20 мин)")) { max = it }
+    }
+    if (section == SeasonSection.WEATHER) {
     Field(draft.city, label("City latitude, longitude", "Градска ширина, дължина")) { draft = draft.copy(city = it.take(80)) }
     Field(draft.mountain, label("Mountain latitude, longitude", "Планинска ширина, дължина")) { draft = draft.copy(mountain = it.take(80)) }
+    }
     val next = runCatching { draft.copy(targetMinutes = target.toInt(), maxMinutes = max.toInt()) }.getOrNull()
     Button(enabled = next != null, onClick = { next?.let(save) }) { Text(label("Save settings", "Запази настройките")) }
 }

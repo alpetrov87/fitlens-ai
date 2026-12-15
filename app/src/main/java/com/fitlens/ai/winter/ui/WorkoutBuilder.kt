@@ -1,6 +1,13 @@
 package com.fitlens.ai.winter.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -38,59 +45,160 @@ private fun kindName(kind: WorkoutKind) = when (kind) {
 }
 
 @Composable
-internal fun WorkoutBuilder(plan: WinterPlan, activities: List<RecordedActivity>, archive: (String, Boolean) -> Unit, save: (Workout) -> Unit) {
+internal fun WorkoutBuilder(plan: WinterPlan, activities: List<RecordedActivity>, archive: (String, Boolean) -> Unit,
+    exit: () -> Unit, save: (Workout) -> Unit) {
     var editing by remember { mutableStateOf<Workout?>(null) }
-    var editorKey by remember { mutableIntStateOf(0) }
-    var showEditor by remember { mutableStateOf(false) }
-    var transfer by remember { mutableStateOf("") }
-    var importError by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-    var showArchived by remember { mutableStateOf(false) }
-    val current = (plan.workouts + listOf(winterA())).groupBy(Workout::id).values.map { it.maxBy(Workout::version) }
-
-    Text(label("Workout library", "Библиотека с тренировки"), style = MaterialTheme.typography.titleLarge)
-    ChatWorkoutImport()
-    if (current.none { it.kind == WorkoutKind.BAIR_2_B }) Text(label(
-        "Winter B · draft focus: calves, hamstrings, glutes, upper back, single-leg balance, lateral stability and moderate core work.",
-        "Winter B · проект: прасци, задно бедро, седалище, горен гръб, баланс на един крак, странична стабилност и умерено натоварване на торса."))
-    if (current.isEmpty()) Text(label("Create a workout or import a template you already use.", "Създай тренировка или импортирай шаблон, който използваш."))
-    Button(onClick = { editing = null; showEditor = true; editorKey++ }) { Text(label("New workout", "Нова тренировка")) }
-    Toggle(label("Show archived", "Покажи архивираните"), showArchived) { showArchived = it }
-    current.filter { (it.id in plan.adaptive.archived) == showArchived }.forEach { workout ->
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
+    var imports by rememberSaveable { mutableStateOf(false) }
+    var archived by rememberSaveable { mutableStateOf(false) }
+    var transfer by rememberSaveable { mutableStateOf("") }
+    var invalid by remember { mutableStateOf(false) }
+    val current = (plan.workouts + winterA()).groupBy(Workout::id).values.map { it.maxBy(Workout::version) }
+        .sortedWith(compareBy<Workout> { it.id != WINTER_A }.thenBy(Workout::name))
+    val workout = current.firstOrNull { it.id == selected }
+    fun back() {
+        when {
+            showEditor -> { showEditor = false; editing = null }
+            imports -> imports = false
+            selected != null -> selected = null
+            else -> exit()
+        }
+    }
+    BackHandler(enabled = showEditor || imports || selected != null) { back() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, label("Back", "Назад")) }
+        Text(when {
+            showEditor -> label("Workout editor", "Редактор на тренировка")
+            imports -> label("Import", "Импорт")
+            workout != null -> label("Workout details", "Подробности")
+            else -> winterTitle(WinterRoute.LIBRARY)
+        }, style = MaterialTheme.typography.titleLarge)
+    }
+    if (showEditor) {
+        WorkoutEditor(editing, plan.settings, existing = editing?.let { item -> current.any { it.id == item.id } } == true,
+            cancel = ::back, save = { result ->
+                save(result)
+                if (editing?.id == selected || selected == null) selected = result.id
+                showEditor = false
+                imports = false
+                editing = null
+            })
+        return
+    }
+    if (imports) {
+        ChatWorkoutImport()
+        Field(transfer, label("Workout JSON", "JSON на тренировка")) { transfer = it.take(100_000) }
+        OutlinedButton(enabled = transfer.isNotBlank(), onClick = {
+            editing = runCatching { readWorkout(JSONObject(transfer)).copy(id = UUID.randomUUID().toString(), version = 1) }.getOrNull()
+            invalid = editing == null
+            if (!invalid) showEditor = true
+        }) { Text(label("Import for review", "Импортирай за проверка")) }
+        if (invalid) Text(label("Invalid workout JSON.", "Невалиден JSON."), color = MaterialTheme.colorScheme.error)
+        return
+    }
+    if (workout != null) {
+        WorkoutDetails(workout, plan.settings)
+        val isArchived = workout.id in plan.adaptive.archived
+        OutlinedButton(onClick = { editing = workout; showEditor = true }) { Text(label("Edit workout", "Редактирай тренировката")) }
+        OutlinedButton(onClick = { editing = workout.copy(id = UUID.randomUUID().toString(), version = 1); showEditor = true }) {
+            Text(label("Duplicate", "Дублирай"))
+        }
+        TextButton(onClick = { archive(workout.id, !isArchived); selected = null }) {
+            Text(if (isArchived) label("Restore", "Възстанови") else label("Archive", "Архивирай"))
+        }
         val found = activities.distinctBy(RecordedActivity::id).filter { classify(it, plan).templateId == workout.id }
             .sortedByDescending(RecordedActivity::date)
-        val trial = workout.trial && found.isEmpty()
-        if (trial) Text(label("Trial template", "Тестова тренировка") + (workout.targetRpe?.let { " · RPE $it/10" }.orEmpty()))
         if (found.isNotEmpty()) {
-            Text(label("Recent executions", "Скорошни изпълнения") + " · ${found.size}")
-            found.take(3).forEach { row ->
-                val unknown = label("Unknown", "Неизвестно")
-                Text("${row.date} · ${row.seconds?.div(60)?.let { String.format("%.1f", it) } ?: unknown} min · HR ${row.heartRate ?: unknown} · TE ${row.aerobicEffect ?: unknown} · Load ${row.load ?: unknown}")
+            SectionHeader(label("Recent executions", "Скорошни изпълнения"))
+            found.take(5).forEach { row ->
+                Text("${row.date} · " + metric(row.seconds?.div(60), "min") + " · HR " +
+                    metric(row.heartRate?.toDouble(), "bpm") + " · TE " + metric(row.aerobicEffect) + " · Load " + metric(row.load))
             }
         }
-        TextButton(onClick = { archive(workout.id, !showArchived) }) {
-            Text(if (showArchived) label("Restore", "Възстанови") else label("Archive", "Архивирай"))
-        }
-        Text("${workout.name} · ${kindName(workout.kind)} · v${workout.version} · ${workout.seconds() / 60}:${(workout.seconds() % 60).toString().padStart(2, '0')}")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { editing = workout; showEditor = true; editorKey++ }) { Text(label("Edit", "Редакция")) }
-            TextButton(onClick = { editing = workout.copy(id = UUID.randomUUID().toString(), version = 1); showEditor = true; editorKey++ }) { Text(label("Duplicate", "Дублирай")) }
-            TextButton(onClick = { clipboard.setText(AnnotatedString(writeWorkout(workout).toString(2))) }) { Text(label("Copy JSON", "Копирай JSON")) }
-        }
-        if (!showArchived) GarminWorkoutExport(workout, workout.valid(plan.settings))
+        return
     }
-    Field(transfer, label("Workout JSON", "JSON на тренировка")) { transfer = it.take(100_000) }
-    OutlinedButton(enabled = transfer.isNotBlank(), onClick = {
-        val workout = runCatching { readWorkout(JSONObject(transfer)).copy(id = UUID.randomUUID().toString(), version = 1) }.getOrNull()
-        importError = workout == null
-        if (workout != null) { editing = workout; showEditor = true; editorKey++ }
-    }) { Text(label("Import for review", "Импортирай за проверка")) }
-    if (importError) Text(label("Invalid workout JSON.", "Невалиден JSON за тренировка."), color = MaterialTheme.colorScheme.error)
+    Button(onClick = { editing = null; showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text(label("New workout", "Нова тренировка")) }
+    OutlinedButton(onClick = { imports = true }, modifier = Modifier.fillMaxWidth()) { Text(label("Import a workout", "Импортирай тренировка")) }
+    PeriodSelector(listOf(false, true), archived, { if (it) label("Archive", "Архив") else label("Library", "Библиотека") }) { archived = it }
+    WorkoutLibraryCards(plan, activities, archived) { selected = it }
+}
 
-    if (showEditor) key(editorKey) {
-        WorkoutEditor(editing, plan.settings, existing = editing?.let { item -> current.any { it.id == item.id } } == true,
-            cancel = { showEditor = false }, save = { save(it); showEditor = false; transfer = "" })
+@Composable
+internal fun WorkoutLibraryCards(plan: WinterPlan, activities: List<RecordedActivity>, archived: Boolean = false, open: (String) -> Unit) {
+    val workouts = (plan.workouts + winterA()).groupBy(Workout::id).values.map { it.maxBy(Workout::version) }
+        .filter { (it.id in plan.adaptive.archived) == archived }.sortedWith(compareBy<Workout> { it.id != WINTER_A }.thenBy(Workout::name))
+    if (workouts.isEmpty()) EmptyState(label("No workouts here yet.", "Тук все още няма тренировки."))
+    workouts.forEach { workout ->
+        val last = activities.filter { classify(it, plan).templateId == workout.id }.maxOfOrNull(RecordedActivity::date)
+        val steps = workout.blocks.flatMap(Block::steps)
+        val unknown = label("Unspecified", "Без запис")
+        val muscles = steps.flatMap(Step::primary).distinct().take(4).map { muscleName(it) }
+        val equipment = steps.mapNotNull(Step::equipment).distinct().map { equipmentName(it) }
+        Card(onClick = { open(workout.id) }, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.FitnessCenter, null, tint = MaterialTheme.colorScheme.primary)
+                    Text(workout.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                }
+                Text("${kindName(workout.kind)} · ${workout.seconds() / 60} min · v${workout.version}")
+                Text(listOf(equipment.joinToString().ifBlank { label("Bodyweight / no equipment listed", "Собствено тегло / без описано оборудване") },
+                    muscles.joinToString().ifBlank { unknown }).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                val status = when {
+                    archived -> label("Archived", "Архивирана")
+                    workout.trial -> label("Trial", "Тестова")
+                    else -> label("Active", "Активна")
+                }
+                Text("$status · " + label("Last completed", "Последно изпълнение") + " · ${last ?: unknown}", style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
+    if (!archived && workouts.none { it.kind == WorkoutKind.BAIR_2_B }) {
+        EmptyState(label("Winter B · Draft", "Winter B · Проект"))
+    }
+}
+
+@Composable
+internal fun WorkoutDetails(workout: Workout, settings: Settings) {
+    val clipboard = LocalClipboardManager.current
+    val mins = label("min", "мин")
+    val reps = label("reps", "повт.")
+    val seconds = label("sec", "сек")
+    SectionHeader(workout.name, "${kindName(workout.kind)} · ${workout.seconds() / 60}:"
+        + (workout.seconds() % 60).toString().padStart(2, '0') + " $mins · v${workout.version}")
+    for (block in workout.blocks) {
+        val section = when {
+            block.steps.all { it.kind == StepKind.WARMUP } -> label("Warm-up", "Загрявка")
+            block.steps.all { it.kind == StepKind.COOLDOWN } -> label("Cool-down", "Разпускане")
+            block.steps.all { it.kind == StepKind.REST } -> label("Rest", "Почивка")
+            else -> label("Main circuit", "Основен кръг")
+        }
+        SectionHeader(section, if (block.rounds > 1) "${block.rounds} ×" else null)
+        block.steps.forEach { step ->
+            val duration = "${step.amount} " + if (step.kind == StepKind.REPS) reps else seconds
+            val note = if (step.kind == StepKind.REST) label("Rest", "Почивка") else step.execution
+            ListItem(headlineContent = { Text(step.name) },
+                supportingContent = note.takeIf(String::isNotBlank)?.let { summary -> { Text(summary) } },
+                trailingContent = { Text(duration) })
+        }
+    }
+    OutlinedButton(onClick = {
+        val text = buildString {
+            appendLine(workout.name)
+            workout.blocks.forEach { block ->
+                appendLine("${block.rounds} ×")
+                block.steps.forEach { step ->
+                    val duration = "${step.amount} " + if (step.kind == StepKind.REPS) reps else seconds
+                    appendLine("• ${step.garminName.ifBlank { step.name }} · $duration" + step.execution.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty())
+                }
+            }
+        }
+        clipboard.setText(AnnotatedString(text))
+    }) { Text(label("Copy steps for Garmin Connect", "Копирай стъпките за Garmin Connect")) }
+    TextButton(onClick = { clipboard.setText(AnnotatedString(writeWorkout(workout).toString(2))) }) {
+        Text(label("Copy workout JSON", "Копирай JSON на тренировката"))
+    }
+    GarminWorkoutExport(workout, workout.valid(settings))
 }
 
 @Composable

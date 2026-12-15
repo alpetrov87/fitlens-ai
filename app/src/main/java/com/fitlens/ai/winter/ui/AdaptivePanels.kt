@@ -1,29 +1,30 @@
 package com.fitlens.ai.winter.ui
 
 import android.content.Intent
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.fitlens.ai.data.ChatGptShareReport
+import com.fitlens.ai.data.MfpHistoryStore
+import com.fitlens.ai.data.SharedPreferencesImportedMetricsStore
 import com.fitlens.ai.data.RunnerProfileStore
 import com.fitlens.ai.winter.data.*
 import com.fitlens.ai.winter.domain.*
 import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
 
+internal enum class ProfileSection { MODE, GOALS, SPORTS, TIME, RESTRICTIONS, ADVANCED }
+
 @Composable
-internal fun TrainingProfileEditor(profile: TrainingProfile, save: (TrainingProfile) -> Unit) {
+internal fun TrainingProfileEditor(profile: TrainingProfile, section: ProfileSection, save: (TrainingProfile) -> Unit) {
     var draft by remember(profile) { mutableStateOf(profile) }
     var max by remember(profile) { mutableStateOf(profile.maxMinutes.toString()) }
     var returnDays by remember(profile) { mutableStateOf(profile.easyReturnDays.toString()) }
@@ -31,44 +32,57 @@ internal fun TrainingProfileEditor(profile: TrainingProfile, save: (TrainingProf
     var minimumSleep by remember(profile) { mutableStateOf(profile.minimumSleep.toString()) }
     var loadRatio by remember(profile) { mutableStateOf(profile.workloadRatio.toString()) }
     var bad by remember { mutableStateOf(false) }
-    Text(label("Training profile", "Тренировъчен профил"), style = MaterialTheme.typography.titleLarge)
-    TextButton(onClick = {
-        draft = draft.copy(mode = TrainingMode.WINTER, primary = labelOutsideComposition(), secondary = "Strength, aerobic endurance, body composition",
-            preferred = setOf(Sport.SWIM, Sport.CALISTHENICS, Sport.HIKE, Sport.PARK_RUN),
-            excluded = "plank, планк, breath holding, задържане на дъха, heavy core loading, силно коремно напрежение",
-            weeklyTargets = mapOf(Sport.SWIM to 2, Sport.CALISTHENICS to 2, Sport.HIKE to 1, Sport.PARK_RUN to 1))
-    }) { Text(label("Load example profile for review", "Зареди примерен профил за преглед")) }
-    Choice(draft.mode, TrainingMode.entries, label("Mode", "Режим"), { modeName(it) }) { draft = draft.copy(mode = it) }
-    Field(draft.primary, label("Primary goal", "Основна цел")) { draft = draft.copy(primary = it.take(160)) }
-    Field(draft.secondary, label("Secondary goals", "Допълнителни цели")) { draft = draft.copy(secondary = it.take(160)) }
-    Field(draft.excluded, label("Excluded exercises, comma-separated", "Изключени упражнения, разделени със запетая")) { draft = draft.copy(excluded = it.take(400)) }
-    Field(draft.temporary, label("Temporary restriction", "Временно ограничение")) { draft = draft.copy(temporary = it.take(160)) }
-    Choice(draft.frequency, (1..7).toList(), label("Training days per week", "Тренировъчни дни седмично"), { it.toString() }) { draft = draft.copy(frequency = it) }
-    Field(max, label("Maximum minutes", "Максимални минути")) { max = it.take(3) }
-    Field(returnDays, label("Easy return after days without running", "Леко връщане след дни без бягане")) { returnDays = it.take(2) }
-    Field(effect, label("High Training Effect threshold", "Праг за висок Training Effect")) { effect = it.take(4) }
-    Field(minimumSleep, label("Minimum sleep minutes", "Минимални минути сън")) { minimumSleep = it.take(3) }
-    Field(loadRatio, label("Recent / usual load threshold", "Праг скорошно / обичайно натоварване")) { loadRatio = it.take(4) }
-    Choice(draft.venue, Venue.entries, label("Preferred place", "Предпочитано място"), { venueName(it) }) { draft = draft.copy(venue = it) }
-    var sportsOpen by remember { mutableStateOf(false) }
-    TextButton(onClick = { sportsOpen = !sportsOpen }) { Text(label("Preferred sports and weekly targets", "Предпочитани спортове и седмични цели")) }
-    if (sportsOpen) Sport.entries.filter { it != Sport.REST }.forEach { sport ->
-        Toggle(sportName(sport), sport in draft.preferred) { checked ->
-            draft = draft.copy(preferred = if (checked) draft.preferred + sport else draft.preferred - sport)
-        }
-        if (sport in draft.preferred) Choice(draft.weeklyTargets[sport] ?: 0, (0..7).toList(),
-            label("Sessions per week", "Сесии седмично"), { it.toString() }) {
-            draft = draft.copy(weeklyTargets = if (it == 0) draft.weeklyTargets - sport else draft.weeklyTargets + (sport to it))
+    if (section == ProfileSection.MODE) {
+        TextButton(onClick = {
+            draft = draft.copy(mode = TrainingMode.WINTER, primary = labelOutsideComposition(), secondary = "Strength, aerobic endurance, body composition",
+                preferred = setOf(Sport.SWIM, Sport.CALISTHENICS, Sport.HIKE, Sport.PARK_RUN),
+                excluded = "plank, планк, breath holding, задържане на дъха, heavy core loading, силно коремно напрежение",
+                weeklyTargets = mapOf(Sport.SWIM to 2, Sport.CALISTHENICS to 2, Sport.HIKE to 1, Sport.PARK_RUN to 1))
+        }) { Text(label("Load example profile for review", "Зареди примерен профил за преглед")) }
+        Choice(draft.mode, TrainingMode.entries, label("Mode", "Режим"), { modeName(it) }) { draft = draft.copy(mode = it) }
+    }
+    if (section == ProfileSection.GOALS) {
+        Field(draft.primary, label("Primary goal", "Основна цел")) { draft = draft.copy(primary = it.take(160)) }
+        Field(draft.secondary, label("Secondary goals", "Допълнителни цели")) { draft = draft.copy(secondary = it.take(160)) }
+    }
+    if (section == ProfileSection.RESTRICTIONS) {
+        Field(draft.excluded, label("Excluded exercises, comma-separated", "Изключени упражнения, разделени със запетая")) { draft = draft.copy(excluded = it.take(400)) }
+        Field(draft.temporary, label("Temporary restriction", "Временно ограничение")) { draft = draft.copy(temporary = it.take(160)) }
+    }
+    if (section == ProfileSection.TIME) {
+        Choice(draft.frequency, (1..7).toList(), label("Training days per week", "Тренировъчни дни седмично"), { it.toString() }) { draft = draft.copy(frequency = it) }
+        Field(max, label("Maximum minutes", "Максимални минути")) { max = it.take(3) }
+    }
+    if (section == ProfileSection.ADVANCED) {
+        Field(returnDays, label("Easy return after days without running", "Леко връщане след дни без бягане")) { returnDays = it.take(2) }
+        Field(effect, label("High Training Effect threshold", "Праг за висок Training Effect")) { effect = it.take(4) }
+        Field(minimumSleep, label("Minimum sleep minutes", "Минимални минути сън")) { minimumSleep = it.take(3) }
+        Field(loadRatio, label("Recent / usual load threshold", "Праг скорошно / обичайно натоварване")) { loadRatio = it.take(4) }
+    }
+    if (section == ProfileSection.SPORTS) {
+        Choice(draft.venue, Venue.entries, label("Preferred place", "Предпочитано място"), { venueName(it) }) { draft = draft.copy(venue = it) }
+        var sportsOpen by remember { mutableStateOf(false) }
+        TextButton(onClick = { sportsOpen = !sportsOpen }) { Text(label("Preferred sports and weekly targets", "Предпочитани спортове и седмични цели")) }
+        if (sportsOpen) Sport.entries.filter { it != Sport.REST }.forEach { sport ->
+            Toggle(sportName(sport), sport in draft.preferred) { checked ->
+                draft = draft.copy(preferred = if (checked) draft.preferred + sport else draft.preferred - sport)
+            }
+            if (sport in draft.preferred) Choice(draft.weeklyTargets[sport] ?: 0, (0..7).toList(),
+                label("Sessions per week", "Сесии седмично"), { it.toString() }) {
+                draft = draft.copy(weeklyTargets = if (it == 0) draft.weeklyTargets - sport else draft.weeklyTargets + (sport to it))
+            }
         }
     }
     var daysOpen by remember { mutableStateOf(false) }
     var dayInputs by remember(profile) { mutableStateOf(profile.availability.mapValues { it.value.toString() }) }
-    TextButton(onClick = { daysOpen = !daysOpen }) { Text(label("Minutes by weekday", "Свободни минути по дни")) }
-    if (daysOpen) {
-        Text(label("Blank uses the maximum. Zero is a day off.", "Празно поле използва максимума. Нула означава почивен ден."))
-        DayOfWeek.entries.forEach { day ->
-            Field(dayInputs[day].orEmpty(), day.getDisplayName(TextStyle.FULL, Locale.getDefault())) {
-                dayInputs = dayInputs + (day to it.take(3))
+    if (section == ProfileSection.TIME) {
+        TextButton(onClick = { daysOpen = !daysOpen }) { Text(label("Minutes by weekday", "Свободни минути по дни")) }
+        if (daysOpen) {
+            Text(label("Blank uses the maximum. Zero is a day off.", "Празно поле използва максимума. Нула означава почивен ден."))
+            DayOfWeek.entries.forEach { day ->
+                Field(dayInputs[day].orEmpty(), day.getDisplayName(TextStyle.FULL, Locale.getDefault())) {
+                    dayInputs = dayInputs + (day to it.take(3))
+                }
             }
         }
     }
@@ -86,139 +100,51 @@ internal fun TrainingProfileEditor(profile: TrainingProfile, save: (TrainingProf
 private fun labelOutsideComposition() = if (Locale.getDefault().language == "bg") "Поддържане на планинска форма" else "Maintain mountain fitness"
 
 @Composable
-internal fun BodyCompositionPanel(plan: WinterPlan, signals: Signals, now: ZonedDateTime, save: ((AdaptiveData) -> AdaptiveData) -> Unit) {
-    val history = measurementHistory(plan)
-    val today = now.toLocalDate()
-    val latestWeight = history.lastOrNull { it.weight != null }
-    val latestWaist = history.lastOrNull { it.waist != null }
-    val height = history.lastOrNull { it.height != null }?.height
-    val currentWeight = latestWeight?.weight
-    val currentWaist = latestWaist?.waist
-    val unknown = label("Unknown", "Неизвестно")
-    fun f(v: Double?) = v?.let(::displayNumber) ?: unknown
-    Text("Project Belly", style = MaterialTheme.typography.titleLarge)
-    Text(label("Weight / waist / navel", "Тегло / талия / пъп") + " · ${f(currentWeight)} kg / ${f(currentWaist)} cm / ${f(history.lastOrNull { it.navel != null }?.navel)} cm")
-    val first = history.firstOrNull { it.weight != null }
-    val firstWaist = history.firstOrNull { it.waist != null }
-    Text(label("7-day average / change from baseline", "Средно за 7 дни / промяна от начало") +
-        " · ${f(weightAverage(history, today))} kg / ${f(first?.weight?.let { currentWeight?.minus(it) })} kg / ${f(firstWaist?.waist?.let { currentWaist?.minus(it) })} cm")
-    Text("BMI / WHtR · ${f(height?.let { h -> currentWeight?.div(h * h / 10000) })} / " +
-        (height?.let { h -> currentWaist?.div(h)?.let { String.format(Locale.getDefault(), "%.2f", it) } } ?: unknown))
-    Text(label("Waist trend uses tape measurements. BMI and WHtR are reference estimates.",
-        "Тенденцията за талия използва измервания с шивашки метър. BMI и WHtR са ориентировъчни."))
-    fun series(field: (Measurement) -> Double?): List<Pair<LocalDateTime,Double>> =
-        history.takeLast(28).mapNotNull { item -> field(item)?.let { item.at to it } }
-    TrendChart(label("Weight · kg", "Тегло · kg"), series { it.weight })
-    TrendChart(label("Waist · cm", "Талия · cm"), series { it.waist })
-    TrendChart(label("7-day mean · kg", "Средно за 7 дни · kg"),
-        history.map { it.at.toLocalDate() }.distinct().takeLast(28).mapNotNull { day -> weightAverage(history, day)?.let { day.atStartOfDay() to it } })
-    var timestamp by remember { mutableStateOf(now.toLocalDateTime().withSecond(0).withNano(0).toString()) }
-    var weight by remember { mutableStateOf("") }
-    var waist by remember { mutableStateOf("") }
-    var navel by remember { mutableStateOf("") }
-    var heightText by remember { mutableStateOf("") }
-    var conditions by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var targetWeight by remember(plan.adaptive.bodyTarget) { mutableStateOf(plan.adaptive.bodyTarget.weight?.toString().orEmpty()) }
-    var targetWaist by remember(plan.adaptive.bodyTarget) { mutableStateOf(plan.adaptive.bodyTarget.waist?.toString().orEmpty()) }
-    var until by remember(plan.adaptive.bodyTarget) { mutableStateOf(plan.adaptive.bodyTarget.until?.toString().orEmpty()) }
-    var error by remember { mutableStateOf(false) }
-    if (history.isEmpty()) TextButton(onClick = {
-        timestamp = "2026-12-09T08:00"; weight = "103"; waist = "110"; heightText = "180"
-        targetWeight = "95"; until = "2027-01-08"
-    }) { Text(label("Prefill example values for review", "Попълни примерните стойности за преглед")) }
-    Field(timestamp, label("Measurement date and time (YYYY-MM-DDTHH:MM)", "Дата и час (ГГГГ-ММ-ДДTЧЧ:ММ)")) { timestamp = it.take(30) }
-    Field(weight, label("Weight (kg)", "Тегло (kg)")) { weight = it.take(8) }
-    Field(waist, label("Waist (cm)", "Талия (cm)")) { waist = it.take(8) }
-    Field(navel, label("Navel circumference (cm)", "Обиколка при пъпа (cm)")) { navel = it.take(8) }
-    Field(heightText, label("Height (cm)", "Ръст (cm)")) { heightText = it.take(8) }
-    Field(conditions, label("Measurement conditions", "Условия на измерване")) { conditions = it.take(200) }
-    Field(notes, label("Notes", "Бележки")) { notes = it.take(400) }
-    Button(onClick = {
-        val entry = runCatching { Measurement(LocalDateTime.parse(timestamp), weight.number(), waist.number(),
-            navel.number(), heightText.number(), conditions.trim(), notes.trim()).also { require(it.at <= now.toLocalDateTime()) } }.getOrNull()
-        error = entry == null
-        if (entry != null) save { it.copy(measurements = (it.measurements.filterNot { old -> old.at == entry.at } + entry).sortedBy(Measurement::at)) }
-    }) { Text(label("Save measurement", "Запази измерването")) }
-    Field(targetWeight, label("Weight goal", "Целево тегло")) { targetWeight = it.take(8) }
-    Field(targetWaist, label("Waist goal", "Целева талия")) { targetWaist = it.take(8) }
-    Field(until, label("Observation until (YYYY-MM-DD)", "Наблюдение до (ГГГГ-ММ-ДД)")) { until = it.take(10) }
-    OutlinedButton(onClick = {
-        val target = runCatching { BodyTarget(targetWeight.number(), targetWaist.number(), until.ifBlank { null }?.let(LocalDate::parse)) }.getOrNull()
-        error = target == null
-        target?.let { value -> save { it.copy(bodyTarget = value) } }
-    }) { Text(label("Save targets", "Запази целите")) }
-    if (error) Text(label("Check dates and measurement ranges.", "Провери датите и диапазоните на измерванията."), color = MaterialTheme.colorScheme.error)
-    Text(label("History", "История"), style = MaterialTheme.typography.titleMedium)
-    history.asReversed().take(30).forEach {
-        Text("${it.at} · ${f(it.weight)} kg · ${f(it.waist)} cm · ${f(it.navel)} cm")
-        if (it.conditions.isNotBlank()) Text(it.conditions)
-        if (it.notes.isNotBlank()) Text(it.notes)
-    }
-    for (days in listOf(7, 28)) {
-        val n = foodSummary(signals, plan.adaptive.confirmedDiary, today, days)
-        Text("$days d · " + label("logged / confirmed / partial / missing", "записани / потвърдени / непълни / липсващи") +
-            " · ${n.logged} / ${n.complete} / ${n.partial} / ${n.missing}")
-        Text(label("kcal / protein / carbs / fat / alcohol kcal / sugar / fiber / unexplained kcal",
-            "kcal / протеин / въглехидрати / мазнини / алкохол kcal / захари / фибри / необяснени kcal") +
-            " · " + n.totals.joinToString(" / ", transform = ::f))
-    }
-    signals.nutrition.filter(NutritionDay::hasDiary).sortedByDescending(NutritionDay::date).take(14).forEach { day ->
-        Toggle(day.date.toString() + " · " + label("Confirm full diary", "Потвърди пълен дневник"), day.date in plan.adaptive.confirmedDiary) { on ->
-            save { it.copy(confirmedDiary = if (on) it.confirmedDiary + day.date else it.confirmedDiary - day.date) }
-        }
-    }
-}
-private fun String.number(): Double? = trim().ifBlank { null }?.replace(',', '.')?.toDouble()
-
-@Composable
-private fun TrendChart(title: String, data: List<Pair<LocalDateTime, Double>>) {
-    Text(title, style = MaterialTheme.typography.titleSmall)
-    if (data.isEmpty()) { Text(label("Unknown", "Неизвестно")); return }
-    val color = MaterialTheme.colorScheme.primary
-    val low = data.minOf { it.second }
-    val high = data.maxOf { it.second }
-    val range = (high - low).coerceAtLeast(0.1)
-    val first = data.first().first
-    val minutes = java.time.Duration.between(first, data.last().first).toMinutes().coerceAtLeast(1)
-    Canvas(Modifier.fillMaxWidth().padding(8.dp).height(84.dp)) {
-        val points = data.map { (at, amount) ->
-            Offset(size.width * java.time.Duration.between(first, at).toMinutes() / minutes,
-                if (high == low) size.height / 2 else size.height * (1 - ((amount - low) / range)).toFloat())
-        }
-        points.zipWithNext().forEach { (start, end) -> drawLine(color, start, end, strokeWidth = 2.dp.toPx()) }
-        points.forEach { drawCircle(color, radius = 3.dp.toPx(), center = it) }
-    }
-    Text("${data.first().first.toLocalDate()} – ${data.last().first.toLocalDate()} · ${displayNumber(low)}–${displayNumber(high)}")
-}
-
-@Composable
 internal fun ReportPanel(plan: WinterPlan, signals: Signals, now: ZonedDateTime, advice: AdaptiveAdvice?) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val bg = Locale.getDefault().language == "bg"
+    val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
+    val bg = language == "bg"
     var format by remember { mutableStateOf(ReportFormat.COMPACT) }
     var markdown by remember { mutableStateOf(true) }
     var report by remember(plan, signals, format, markdown) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var preparing by remember { mutableStateOf(false) }
     val share = label("Share report", "Сподели отчета")
-    Text(label("ChatGPT reports", "Отчети за ChatGPT"), style = MaterialTheme.typography.titleLarge)
-    Choice(format, ReportFormat.entries, label("Detail", "Подробност"), {
+    PeriodSelector(ReportFormat.entries, format, {
         if (it == ReportFormat.FULL) label("Full", "Подробен") else label("Compact", "Кратък")
     }) { format = it }
-    Toggle("Markdown", markdown) { markdown = it }
+    Text(syncLabel(signals, now), style = MaterialTheme.typography.bodySmall)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label("Included data", "Включени данни"), style = MaterialTheme.typography.titleSmall)
+            Text(label("Garmin activities / MFP days / measurements", "Garmin активности / MFP дни / измервания") +
+                " · ${signals.activities.distinctBy { it.id }.size} / ${signals.nutrition.count { it.hasDiary }} / ${measurementHistory(plan).size}")
+        }
+    }
+    var options by remember { mutableStateOf(false) }
+    TextButton(onClick = { options = !options }) { Text(label("Export options", "Формат за споделяне")) }
+    if (options) PeriodSelector(listOf(true, false), markdown, { if (it) "Markdown" else label("Plain text", "Чист текст") }) { markdown = it }
     Button(enabled = !preparing, onClick = {
         preparing = true
         scope.launch {
             try {
                 report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val scores = RunnerProfileStore(context).all().filter { it.score.isNotBlank() }.associate { it.provider to it.score }
-                    trainingReport(plan, signals, now, format, bg, markdown, scores, advice)
+                    val reportText = trainingReport(plan, signals, now, format, bg, markdown, scores, advice)
+                    if (format == ReportFormat.COMPACT) reportText else {
+                        val store = SharedPreferencesImportedMetricsStore(context)
+                        val today = now.toLocalDate()
+                        val since = today.minusDays(29).toString()
+                        val through = today.toString()
+                        reportText + "\n" + ChatGptShareReport.build(store.activitiesBetween(since, through),
+                            store.recoveryBetween(since, through), event = null, language = language) +
+                            "\n" + MfpHistoryStore(context).report(today, language)
+                    }
                 }
             } finally { preparing = false }
         }
-    }) { Text(label("Generate from local data", "Генерирай от локалните данни")) }
+    }) { Text(label("Generate report", "Генерирай отчет")) }
     if (report.isNotBlank()) {
         Row {
             TextButton(onClick = { clipboard.setText(AnnotatedString(report)) }) { Text(label("Copy", "Копирай")) }
@@ -226,7 +152,13 @@ internal fun ReportPanel(plan: WinterPlan, signals: Signals, now: ZonedDateTime,
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report), share))
             }) { Text(share) }
         }
-        Text(report)
+        SectionHeader(label("Preview", "Преглед"))
+        report.lineSequence().forEach { line ->
+            when {
+                line.startsWith("## ") -> Text(line.removePrefix("## "), style = MaterialTheme.typography.titleSmall)
+                line.isNotBlank() -> Text(line, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }
 
@@ -248,48 +180,10 @@ internal fun venueName(venue: Venue): String = when (venue) {
 }
 
 @Composable
-internal fun TrainingBalancePanel(plan: WinterPlan, signals: Signals, now: ZonedDateTime, save: ((AdaptiveData) -> AdaptiveData) -> Unit) {
-    val today = now.toLocalDate()
+internal fun ActivityPanel(plan: WinterPlan, activity: RecordedActivity, save: ((AdaptiveData) -> AdaptiveData) -> Unit) {
     val unknown = label("Unknown", "Неизвестно")
-    fun f(v: Double?) = v?.let(::displayNumber) ?: unknown
-    Text(label("Training balance", "Тренировъчен баланс"), style = MaterialTheme.typography.titleLarge)
-    for (days in listOf(7, 28)) {
-        val b = trainingBalance(plan, signals, today, days)
-        Text("$days d · " + label("total / aerobic min / climbing m / HR coverage", "общо / аеробно мин / изкачване м / покритие на пулс") +
-            " · ${f(b.total)} / ${f(b.aerobic)} / ${f(b.elevation)} / ${f(b.zoneCoverage?.times(100))}% · " + qualityName(b.quality))
-        for (category in Category.entries) {
-            if (category in b.minutes || category in setOf(Category.STRENGTH, Category.HIIT, Category.SWIMMING,
-                    Category.EASY_RUNNING, Category.TRAIL_RUNNING, Category.HIKING)) {
-                Text(categoryName(category) + " · ${f(b.minutes[category])} min")
-            }
-        }
-        Text(label("Recorded rest days", "Записани дни за почивка") + " · ${b.recordedRest ?: unknown}")
-    }
-    Text(label("Muscle profile", "Мускулен профил"), style = MaterialTheme.typography.titleLarge)
-    val choices = listOf(48, 7, 28)
-    var selected by remember { mutableIntStateOf(48) }
-    Choice(selected, choices, label("Window", "Период"), { if (it == 48) "48 h" else "$it d" }) { selected = it }
-    val rows = if (selected == 48) signals.recent(now) else signals.activities.filter { it.date in today.minusDays(selected - 1L)..today }
-    val coverage = muscleCoverage(plan, rows)
-    Text(label("Exercise details / templates / unknown", "Известни упражнения / шаблони / неизвестни") +
-        " · ${coverage.actual} / ${coverage.estimated} / ${coverage.unknown}")
-    Text(label("Inferred coverage by session. Muscle fatigue is unavailable.", "Оценка на покритието по сесии. Измерена мускулна умора липсва."))
-    for (muscle in Muscle.entries) {
-        Text(muscleName(muscle) + " · " + label("primary / secondary", "основно / вторично") +
-            " · ${coverage.primary[muscle] ?: unknown} / ${coverage.secondary[muscle] ?: unknown}")
-    }
-    HorizontalDivider()
-    Text(label("Activity labels and feedback", "Активности и обратна връзка"), style = MaterialTheme.typography.titleLarge)
-    val history = signals.activities.distinctBy(RecordedActivity::id).sortedByDescending(RecordedActivity::date)
-    var activityId by remember { mutableStateOf<Long?>(null) }
-    val activity = history.firstOrNull { it.id == activityId } ?: history.firstOrNull()
-    if (activity == null) {
-        Text(label("No cached activity", "Няма кеширани активности"))
-        return
-    }
-    Choice(activity, history, label("Activity", "Активност"), { "${it.date} · ${it.name.ifBlank { it.type }}" }) {
-        activityId = it.id
-    }
+    SectionHeader(activity.name.ifBlank { activity.type }, "${activity.date} · " + categoryName(classify(activity, plan).category))
+    MetricCard(label("Duration", "Продължителност"), metric(activity.seconds?.div(60), label("min", "мин")))
     key(activity.id) {
         val initial = classify(activity, plan)
         var category by remember(initial) { mutableStateOf(initial.category) }
