@@ -35,8 +35,8 @@ internal fun TodayPlanCard(open: () -> Unit) {
             Text(label("Today's workout", "Днешната тренировка"), style = MaterialTheme.typography.titleSmall)
             if (session != null) {
                 Text(session.title.ifBlank { sportName(session.sport) } + " · " + durationLabel(session.duration, session.mode))
-                if (plan?.sessions?.containsKey(today) == false) Text(label("Default schedule", "График по подразбиране"),
-                    style = MaterialTheme.typography.bodySmall)
+                Text(if (plan?.sessions?.containsKey(today) == true) label("Saved session", "Запазена тренировка")
+                    else label("Default schedule", "График по подразбиране"), style = MaterialTheme.typography.bodySmall)
             }
             Text(winterTitle(WinterRoute.CALENDAR), color = MaterialTheme.colorScheme.primary)
         }
@@ -47,8 +47,8 @@ internal fun TodayPlanCard(open: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WeeklyPlanScreen(
-    store: WinterStore, plan: WinterPlan, activities: List<RecordedActivity>, today: LocalDate,
-    save: ((WinterPlan) -> WinterPlan) -> Unit, refresh: (WinterPlan) -> Unit,
+    store: WinterStore, plan: WinterPlan, signals: Signals, today: LocalDate,
+    save: (LocalDate?, (WinterPlan) -> WinterPlan) -> Unit, refreshCache: (GarminMatchCache) -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -66,14 +66,17 @@ internal fun WeeklyPlanScreen(
     var busy by remember { mutableStateOf(false) }
     var exportText by remember { mutableStateOf<String?>(null) }
     val failure = label("Could not read or save the weekly plan.", "Седмичният план не можа да се прочете или запази.")
-    val saved = label("Weekly plan saved.", "Седмичният план е запазен.")
+    val noChanges = label("No sessions changed.", "Няма променени тренировки.")
+    val addedLabel = label("Added", "Добавени")
+    val replacedLabel = label("Replaced", "Заменени")
+    val keptLabel = label("Kept", "Запазени")
     val changed = label("The plan changed. Review the differences and confirm again.", "Планът се промени. Прегледай разликите и потвърди отново.")
     val copied = label("Weekly JSON copied.", "JSON за седмицата е копиран.")
     val exported = label("Weekly JSON exported.", "JSON за седмицата е експортиран.")
     suspend fun parse(text: String) {
         val review = withContext(Dispatchers.IO) {
             val current = store.load()
-            reviewWeek(current, parseWeek(text, current.settings), today)
+            reviewWeek(current, parseWeek(text, current.settings), LocalDate.now())
         }
         preview = review
         replace = emptySet()
@@ -181,6 +184,16 @@ internal fun WeeklyPlanScreen(
             if (review.existingInfo != null && review.existingInfo != review.import.info) {
                 Text(label("Previous week details", "Предишни данни за седмицата") + " · ${review.existingInfo.title} · ${review.existingInfo.timezone}")
             }
+            val eligible = review.eligibleDates
+            val counts = review.counts(replace)
+            Text(label("Selected for replacement", "Избрани за замяна") + " · ${counts.replaced}/${eligible.size}")
+            Text("$addedLabel · ${counts.added}   $keptLabel · ${counts.kept}")
+            OutlinedButton(enabled = !busy && counts.replaced < eligible.size, onClick = { replace = eligible }) {
+                Text(label("Replace all eligible planned sessions", "Замени всички допустими планирани тренировки"))
+            }
+            TextButton(enabled = !busy && replace.isNotEmpty(), onClick = { replace = emptySet() }) {
+                Text(label("Clear selection", "Изчисти избора"))
+            }
             review.import.days.forEach { incoming ->
                 val change = review.changes.getValue(incoming.date)
                 Text("${incoming.date} · ${incoming.title} · " + sportName(incoming.sport) + " · " + durationLabel(incoming.duration, incoming.mode))
@@ -189,16 +202,25 @@ internal fun WeeklyPlanScreen(
                 incoming.templateHint?.let { Text(label("Template hint", "Предложен шаблон") + " · $it") }
                 incoming.alternative?.let { Text(label("Optional", "Незадължителна") + " · ${it.title} · " + durationLabel(it.duration)) }
                 val existing = review.existing[incoming.date]
-                if (existing != null && change != WeekChange.IDENTICAL) {
-                    Text(label("Saved", "Запазена") + " · " + existing.title.ifBlank { sportName(existing.sport) } +
+                if (existing != null) {
+                    Text(label("Saved session", "Запазена тренировка") + " · " + existing.title.ifBlank { sportName(existing.sport) } +
                         " · " + durationLabel(existing.duration, existing.mode) + " · " + statusName(existing.status))
                 }
                 when (change) {
-                    WeekChange.ADD -> Text(label("Add", "Добавяне"))
-                    WeekChange.IDENTICAL -> Text(label("Already saved", "Вече е запазена"))
-                    WeekChange.KEEP -> Text(label("Keep saved session", "Запази съществуващата сесия"))
-                    WeekChange.REPLACE_ALLOWED -> Toggle(label("Replace saved session", "Замени съществуващата сесия"), incoming.date in replace) {
-                        replace = if (it) replace + incoming.date else replace - incoming.date
+                    WeekChange.ADD -> Text(label("Default schedule · add saved session", "График по подразбиране · добави запазена тренировка"))
+                    WeekChange.IDENTICAL -> {
+                        val reason = review.protected[incoming.date]?.let { " · " + protectionLabel(it) }.orEmpty()
+                        Text(label("Keep · already identical", "Запази · съвпада с импорта") + reason)
+                    }
+                    WeekChange.KEEP -> Text(label("Keep", "Запази") + " · " + protectionLabel(review.protected.getValue(incoming.date)))
+                    WeekChange.REPLACE_ALLOWED -> {
+                        val checked = incoming.date in replace
+                        TextButton(enabled = !busy, onClick = {
+                            replace = if (checked) replace - incoming.date else replace + incoming.date
+                        }) {
+                            Text(if (checked) label("✓ Replace saved session", "✓ Замени запазената тренировка")
+                                else label("○ Keep unless selected for replacement", "○ Запази, освен ако е избрана за замяна"))
+                        }
                     }
                 }
             }
@@ -206,19 +228,26 @@ internal fun WeeklyPlanScreen(
                 val selectedReplacements = replace
                 fileOperation {
                     try {
-                        val updated = withContext(Dispatchers.IO) {
-                            store.update { confirmWeek(it, review, today, selectedReplacements) }
+                        val cache = withContext(Dispatchers.IO) {
+                            val date = LocalDate.now()
+                            val garmin = loadGarminMatchCache(context, date)
+                            store.update {
+                                if (LocalDate.now() != date) throw WeekChanged()
+                                garmin.confirmImport(it, review, date, selectedReplacements)
+                            }
+                            garmin
                         }
-                        refresh(updated)
+                        refreshCache(cache)
                         goTo(review.import.monday)
                         preview = null
                         paste = ""
                         importOpen = false
-                        notice = saved
+                        val summary = review.counts(selectedReplacements)
+                        val totals = "$addedLabel · ${summary.added}   $replacedLabel · ${summary.replaced}   $keptLabel · ${summary.kept}"
+                        notice = if (summary.added + summary.replaced == 0) "$noChanges $totals" else totals
                     } catch (_: WeekChanged) {
                         val latest = withContext(Dispatchers.IO) { store.load() }
-                        refresh(latest)
-                        preview = reviewWeek(latest, review.import, today)
+                        preview = reviewWeek(latest, review.import, LocalDate.now())
                         replace = emptySet()
                         notice = changed
                     }
@@ -227,9 +256,12 @@ internal fun WeeklyPlanScreen(
             HorizontalDivider()
         }
     }
+    val matches = remember(plan, signals.activities, signals.historyWindow, today) {
+        reviewGarminMatches(plan, signals.activities, signals.historyWindow, today)
+    }
     (0L..6L).forEach { offset ->
         val date = monday.plusDays(offset)
-        key(date) { SessionEditor(plan, plan.session(date), activities, save) }
+        key(date) { SessionEditor(plan, plan.session(date), signals.activities, matches[date], save) }
     }
 }
 
@@ -246,4 +278,13 @@ private fun validationMessage(problem: String): String = when (problem) {
     "Required" -> label(problem, "Задължително поле")
     "Invalid text or link" -> label(problem, "Невалиден текст или връзка")
     else -> label(problem, "Невалидна стойност или формат")
+}
+
+
+@Composable
+private fun protectionLabel(reason: WeekProtection): String = when (reason) {
+    WeekProtection.PAST -> label("Past date", "Минала дата")
+    WeekProtection.LINKED -> label("Linked to Garmin", "Свързана с Garmin")
+    WeekProtection.COMPLETED -> label("Completed session", "Изпълнена тренировка")
+    WeekProtection.SKIPPED -> label("Skipped session", "Пропусната тренировка")
 }

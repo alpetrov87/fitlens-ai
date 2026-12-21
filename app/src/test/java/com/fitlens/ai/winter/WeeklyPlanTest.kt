@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.fitlens.ai.data.CalendarEventStore
 import com.fitlens.ai.data.ChatGptShareReport
 import com.fitlens.ai.data.EventDraft
+import com.fitlens.ai.data.GarminActivity
 import com.fitlens.ai.winter.data.*
 import com.fitlens.ai.winter.domain.*
 import org.json.JSONObject
@@ -105,6 +106,77 @@ class WeeklyPlanTest {
         assertEquals(linked, imported.sessions[linked.date])
         assertEquals(week.days[1], imported.sessions[planned.date])
         assertEquals(imported, store.update { confirmWeek(it, reviewWeek(it, week, beforeWeek), beforeWeek, emptySet()) })
+    }
+
+    @Test fun bulkSelectionIncludesTodayAndFutureButKeepsProtectedSessions() {
+        val today = monday.plusDays(1)
+        val past = week.days[0].copy(title = "Earlier")
+        val todaySession = week.days[1].copy(title = "Earlier HIIT")
+        val linked = week.days[2].copy(title = "Linked swim", activityId = 32)
+        val completed = week.days[3].copy(title = "Completed strength", status = Status.COMPLETED)
+        val skipped = week.days[4].copy(title = "Skipped walk", status = Status.SKIPPED)
+        val future = week.days[5].copy(title = "Prior rest", status = Status.REPLACED)
+        val store = WinterStore(memoryContext().first)
+        val plan = store.update {
+            it.copy(sessions = listOf(past, todaySession, linked, completed, skipped, future).associateBy(Session::date))
+        }
+        val review = reviewWeek(plan, week, today)
+        assertEquals(setOf(today, future.date), review.eligibleDates)
+        assertEquals(mapOf(past.date to WeekProtection.PAST, linked.date to WeekProtection.LINKED,
+            completed.date to WeekProtection.COMPLETED, skipped.date to WeekProtection.SKIPPED), review.protected)
+        assertEquals(WeekImportCounts(1, 2, 4), review.counts(review.eligibleDates))
+        assertEquals(WeekImportCounts(1, 0, 6), review.counts(emptySet()))
+        assertEquals(plan, store.load())
+        val clear = confirmWeek(plan, review, today, emptySet())
+        assertEquals(plan.sessions, clear.sessions - sunday)
+        assertThrows(WeekChanged::class.java) {
+            store.update { confirmWeek(it, review, today.plusDays(1), review.eligibleDates) }
+        }
+        val applied = store.update { confirmWeek(it, review, today, review.eligibleDates) }
+        assertEquals(week.days[1], applied.sessions[today])
+        assertEquals(week.days[5], applied.sessions[future.date])
+        for (protected in listOf(past, linked, completed, skipped)) assertEquals(protected, applied.sessions[protected.date])
+    }
+
+    @Test fun importImmediatelyLinksAnAlreadyCachedSameDayPoolSwimExactlyOnce() {
+        val cached = GarminActivity(activityId = 741, name = "Pool swim", activityTypeKey = "lap_swimming",
+            startTimeLocal = "${monday} 10:00:00", durationSeconds = 46.0 * 60, distanceMeters = 1500.0,
+            calories = null, steps = null, averageHeartRate = 135, maxHeartRate = null, elevationGainMeters = null,
+            startTimeGmt = "${monday} 08:00:00")
+        val swim = checkNotNull(cached.asWinterActivity())
+        val cache = GarminMatchCache(listOf(swim, swim), monday.minusDays(30) to monday, null)
+        val store = WinterStore(memoryContext().first)
+        val old = week.days.first().copy(title = "Old swim", minutes = 20, maximumMinutes = null)
+        val plan = store.update { it.copy(sessions = mapOf(monday to old)) }
+        val review = reviewWeek(plan, week, monday)
+        assertEquals(setOf(monday), review.eligibleDates)
+        assertEquals(old, store.load().sessions[monday])
+        val applied = store.update { cache.confirmImport(it, review, monday, review.eligibleDates) }
+        assertEquals(741L, applied.sessions[monday]?.activityId)
+        assertEquals(week.days.first().title, applied.sessions[monday]?.title)
+        assertEquals(Status.COMPLETED, applied.sessions[monday]?.status)
+        repeat(2) { assertEquals(applied, store.update { cache.reconcile(it, monday) }) }
+        val withoutCoverage = cache.copy(historyWindow = null).confirmImport(plan, review, monday, review.eligibleDates)
+        assertNull(withoutCoverage.sessions[monday]?.activityId)
+        assertEquals(GarminMatch.Unmatched.HISTORY_UNAVAILABLE,
+            reviewGarminMatches(withoutCoverage, cache.activities, null, monday)[monday])
+    }
+
+    @Test fun unmatchedReasonComesFromTheSameRulesThatPreventAutoLink() {
+        val plan = WinterPlan(sessions = mapOf(monday to week.days.first()))
+        val history = monday to monday
+        val scenarios = listOf(
+            emptyList<RecordedActivity>() to GarminMatch.Unmatched.NO_CANDIDATE,
+            listOf(swim(), swim(id = 2)) to GarminMatch.Unmatched.MULTIPLE_CANDIDATES,
+            listOf(swim(minutes = 60.0)) to GarminMatch.Unmatched.DURATION_OUTSIDE_TOLERANCE,
+            listOf(swim(sport = Sport.WALK)) to GarminMatch.Unmatched.SPORT_MISMATCH,
+            listOf(swim(sport = null)) to GarminMatch.Unmatched.SPORT_UNKNOWN,
+            listOf(swim(minutes = null)) to GarminMatch.Unmatched.DURATION_UNKNOWN,
+        )
+        for ((activities, reason) in scenarios) {
+            assertEquals(reason, reviewGarminMatches(plan, activities, history, monday)[monday])
+            assertEquals(plan, autoMatch(plan, activities, history, monday))
+        }
     }
 
     @Test fun failedCommitRestoresOldPlanAndFailedTransformNeverWrites() {

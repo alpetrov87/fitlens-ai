@@ -45,6 +45,10 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
         runCatching { java.time.LocalDate.parse(from) to java.time.LocalDate.parse(to) }.getOrNull()
     }
 
+    internal fun activityCacheBetween(start: String, end: String): CachedGarminActivities = synchronized(lock) {
+        CachedGarminActivities(activitiesBetween(start, end), activityHistoryWindow(), lastActivitySync())
+    }
+
     override fun activitiesForDate(date: String): List<GarminActivity> = synchronized(lock) {
         val activities = readActivities()
         (0 until activities.length()).mapNotNull { index ->
@@ -220,3 +224,10 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
         const val KEY_GARMIN_RECOVERY = "garmin_recovery_v1"
     }
 }
+
+
+internal data class CachedGarminActivities(
+    val rows: List<GarminActivity>,
+    val historyWindow: Pair<java.time.LocalDate, java.time.LocalDate>?,
+    val lastSync: java.time.Instant?,
+)

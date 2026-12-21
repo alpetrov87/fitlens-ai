@@ -22,7 +22,7 @@ internal fun durationLabel(duration: MinuteRange?, mode: SessionMode = SessionMo
 @Composable
 internal fun SessionEditor(
     plan: WinterPlan, session: Session, activities: List<RecordedActivity>,
-    save: ((WinterPlan) -> WinterPlan) -> Unit,
+    match: GarminMatch?, save: (LocalDate?, (WinterPlan) -> WinterPlan) -> Unit,
 ) {
     val original = plan.sessions[session.date]
     val actual = activities.firstOrNull { it.id == session.activityId }
@@ -40,8 +40,9 @@ internal fun SessionEditor(
             Text(session.title.ifBlank { sportName(session.sport) }, style = MaterialTheme.typography.titleMedium)
             Text(listOfNotNull(sportName(session.sport), durationLabel(session.duration, session.mode),
                 session.intensity?.let { intensityName(it) }).joinToString(" · "))
-            Text(when {
-                original == null -> label("Default schedule", "График по подразбиране")
+            Text(if (original == null) label("Default schedule", "График по подразбиране")
+                else label("Saved session", "Запазена тренировка"), style = MaterialTheme.typography.bodySmall)
+            if (original != null) Text(when {
                 session.activityId != null -> statusName(session.status) + " · Garmin #${session.activityId}"
                 session.status == Status.COMPLETED -> label("Completed manually", "Изпълнена ръчно")
                 session.sport == Sport.REST && session.status != Status.SKIPPED -> label("Planned rest", "Планирана почивка")
@@ -81,11 +82,14 @@ internal fun SessionEditor(
             } else if (session.activityId != null) {
                 Text(label("Linked Garmin activity is absent from the current import.", "Свързаната Garmin активност липсва от текущия импорт."))
             }
+            if (match is GarminMatch.Unmatched) {
+                Text(garminMatchMessage(match), style = MaterialTheme.typography.bodySmall)
+            }
             Row {
                 TextButton(onClick = { editing = !editing }) {
                     Text(if (editing) label("Close", "Затвори") else if (original == null) label("Add", "Добави") else label("Edit", "Редактирай"))
                 }
-                if (session.activityId != null) TextButton(onClick = { save { unlinkActivity(it, session) } }) {
+                if (session.activityId != null) TextButton(onClick = { save(null) { unlinkActivity(it, session) } }) {
                     Text(label("Unlink", "Премахни връзката"))
                 }
                 if (session.activityId == null && session.sport != Sport.REST && session.status != Status.SKIPPED) {
@@ -101,7 +105,7 @@ internal fun SessionEditor(
                     val collision = updated.date != session.date && destination != null
                     val protected = collision && (destination?.activityId != null || destination?.status == Status.COMPLETED)
                     val action = {
-                        save { it.editSession(original, updated, destination, replace = collision) }
+                        save(updated.date) { it.editSession(original, updated, destination, replace = collision) }
                         editing = false
                     }
                     if (updated.date != session.date && (collision || session.activityId != null)) {
@@ -119,7 +123,7 @@ internal fun SessionEditor(
                 }
                 if (original != null && original.activityId == null && original.status != Status.COMPLETED) {
                     val message = label("Delete this saved session?", "Да се изтрие записаната сесия?")
-                    TextButton(onClick = { confirmationText = message; blocked = false; confirmation = { save { it.deleteSession(original) }; editing = false } }) {
+                    TextButton(onClick = { confirmationText = message; blocked = false; confirmation = { save(null) { it.deleteSession(original) }; editing = false } }) {
                         Text(label("Delete", "Изтрий"))
                     }
                 }
@@ -132,7 +136,7 @@ internal fun SessionEditor(
                     val warning = label("Link this activity with a different or unknown sport?", "Да се свърже активност с различен или неизвестен спорт?")
                     OutlinedButton(onClick = {
                         val action = {
-                            save {
+                            save(null) {
                                 require(it.sessions[session.date] == original)
                                 linkActivity(it, session.date, item.id, activities, allowDifferentSport = different)
                             }
@@ -156,6 +160,28 @@ internal fun SessionEditor(
             },
             dismissButton = { if (!blocked) TextButton(onClick = { confirmation = null }) { Text(label("Cancel", "Отказ")) } })
     }
+}
+
+@Composable
+private fun garminMatchMessage(reason: GarminMatch.Unmatched): String = when (reason) {
+    GarminMatch.Unmatched.HISTORY_UNAVAILABLE ->
+        label("Garmin history does not cover this date.", "Историята на Garmin не покрива тази дата.")
+    GarminMatch.Unmatched.NO_CANDIDATE ->
+        label("No eligible unlinked Garmin activity on this date.", "Няма подходяща несвързана Garmin активност на тази дата.")
+    GarminMatch.Unmatched.MULTIPLE_CANDIDATES ->
+        label("Multiple possible Garmin matches. Choose manually.", "Има повече от едно възможно съвпадение с Garmin. Избери ръчно.")
+    GarminMatch.Unmatched.DURATION_OUTSIDE_TOLERANCE ->
+        label("Garmin duration is outside the planned tolerance.", "Продължителността в Garmin е извън допустимия диапазон.")
+    GarminMatch.Unmatched.SPORT_MISMATCH ->
+        label("Garmin sport differs from the planned sport.", "Спортът в Garmin се различава от планирания.")
+    GarminMatch.Unmatched.SPORT_UNKNOWN ->
+        label("A Garmin candidate has an unknown sport.", "Възможно съвпадение в Garmin е с неизвестен спорт.")
+    GarminMatch.Unmatched.DURATION_UNKNOWN ->
+        label("The Garmin activity has no valid duration.", "Garmin активността няма валидна продължителност.")
+    GarminMatch.Unmatched.NO_PLANNED_DURATION ->
+        label("Set a planned duration or choose a Garmin activity manually.", "Задай планирана продължителност или избери Garmin активност ръчно.")
+    GarminMatch.Unmatched.FUTURE ->
+        label("Garmin matching starts on the planned date.", "Търсенето на Garmin съвпадение започва на планираната дата.")
 }
 
 private data class WorkoutFields(val sport: Sport, val title: String, val min: String, val max: String, val intensity: Intensity?) {

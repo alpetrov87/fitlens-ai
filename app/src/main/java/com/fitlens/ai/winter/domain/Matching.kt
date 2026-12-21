@@ -62,25 +62,51 @@ internal fun compatibleSport(actual: Sport?, planned: Sport): Boolean =
         actual == Sport.TRAIL && planned == Sport.WINTER_TRAIL ||
         actual == Sport.STRENGTH && planned in setOf(Sport.CALISTHENICS, Sport.BANDS))
 
+internal sealed interface GarminMatch {
+    data class Candidate(val id: Long) : GarminMatch
+    enum class Unmatched : GarminMatch {
+        HISTORY_UNAVAILABLE, NO_CANDIDATE, MULTIPLE_CANDIDATES, DURATION_OUTSIDE_TOLERANCE,
+        SPORT_MISMATCH, SPORT_UNKNOWN, DURATION_UNKNOWN, NO_PLANNED_DURATION, FUTURE,
+    }
+}
+
+internal fun reviewGarminMatches(
+    plan: WinterPlan, activities: List<RecordedActivity>, historyWindow: Pair<LocalDate, LocalDate>?, today: LocalDate,
+): Map<LocalDate, GarminMatch> {
+    val results = plan.sessions.values.filter {
+        it.sport != Sport.REST && it.activityId == null && it.status in setOf(Status.PLANNED, Status.REPLACED)
+    }.associate { session -> session.date to reviewGarminMatch(plan, session, activities, historyWindow, today) }
+    val claims = results.values.filterIsInstance<GarminMatch.Candidate>().groupingBy { it.id }.eachCount()
+    return results.mapValues { (_, match) ->
+        if (match is GarminMatch.Candidate && claims.getValue(match.id) > 1)
+            GarminMatch.Unmatched.MULTIPLE_CANDIDATES else match
+    }
+}
+
+private fun reviewGarminMatch(
+    plan: WinterPlan, session: Session, activities: List<RecordedActivity>,
+    historyWindow: Pair<LocalDate, LocalDate>?, today: LocalDate,
+): GarminMatch {
+    if (session.date > today) return GarminMatch.Unmatched.FUTURE
+    val duration = session.duration ?: return GarminMatch.Unmatched.NO_PLANNED_DURATION
+    if (historyWindow == null || session.date !in historyWindow.first..historyWindow.second)
+        return GarminMatch.Unmatched.HISTORY_UNAVAILABLE
+    val candidates = matchCandidates(plan, session, activities).filter { it.id !in session.ignoredActivityIds }
+    if (candidates.isEmpty()) return GarminMatch.Unmatched.NO_CANDIDATE
+    val compatible = candidates.filter { compatibleSport(it.sport, session.sport) }
+    if (compatible.size > 1) return GarminMatch.Unmatched.MULTIPLE_CANDIDATES
+    if (candidates.any { it.sport == null }) return GarminMatch.Unmatched.SPORT_UNKNOWN
+    val match = compatible.singleOrNull() ?: return GarminMatch.Unmatched.SPORT_MISMATCH
+    val seconds = match.seconds?.takeIf { it.isFinite() && it > 0 } ?: return GarminMatch.Unmatched.DURATION_UNKNOWN
+    val tolerance = if (duration.min == duration.max) maxOf(5.0, duration.min * 0.25) else 5.0
+    return if (seconds / 60 in (duration.min - tolerance)..(duration.max + tolerance)) GarminMatch.Candidate(match.id)
+        else GarminMatch.Unmatched.DURATION_OUTSIDE_TOLERANCE
+}
+
 internal fun autoMatch(
     plan: WinterPlan, activities: List<RecordedActivity>, historyWindow: Pair<LocalDate, LocalDate>?, today: LocalDate,
-): WinterPlan {
-    val (first, last) = historyWindow ?: return plan
-    val potential = plan.sessions.values.mapNotNull { session ->
-        val duration = session.duration ?: return@mapNotNull null
-        if (session.date !in first..minOf(last, today) || session.sport == Sport.REST ||
-            session.activityId != null || session.status !in setOf(Status.PLANNED, Status.REPLACED)) return@mapNotNull null
-        val candidates = matchCandidates(plan, session, activities).filter { it.id !in session.ignoredActivityIds }
-        if (candidates.any { it.sport == null || compatibleSport(it.sport, session.sport) &&
-                it.seconds?.let { seconds -> seconds.isFinite() && seconds > 0 } != true }) return@mapNotNull null
-        val match = candidates.singleOrNull { compatibleSport(it.sport, session.sport) } ?: return@mapNotNull null
-        val tolerance = if (duration.min == duration.max) maxOf(5.0, duration.min * 0.25) else 5.0
-        val minutes = match.seconds?.div(60) ?: return@mapNotNull null
-        if (minutes !in (duration.min - tolerance)..(duration.max + tolerance)) return@mapNotNull null
-        session.date to match.id
-    }
-    val unique = potential.groupingBy { it.second }.eachCount()
-    return potential.filter { unique[it.second] == 1 }.fold(plan) { current, (date, id) ->
-        linkActivity(current, date, id, activities)
-    }
+    dates: Set<LocalDate>? = null,
+): WinterPlan = reviewGarminMatches(plan, activities, historyWindow, today).entries.fold(plan) { current, (date, match) ->
+    if (match is GarminMatch.Candidate && (dates == null || date in dates))
+        linkActivity(current, date, match.id, activities) else current
 }

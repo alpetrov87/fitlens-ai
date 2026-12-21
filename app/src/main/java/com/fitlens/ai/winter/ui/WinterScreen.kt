@@ -29,7 +29,7 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
     val context = LocalContext.current.applicationContext
     val store = remember(context) { WinterStore(context) }
     val scope = rememberCoroutineScope()
-    var plan by remember { mutableStateOf<WinterPlan?>(null) }
+    val plan by remember(store) { store.observePlan() }.collectAsState(initial = null)
     var signals by remember { mutableStateOf<Signals?>(null) }
     var error by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -54,28 +54,37 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
     }
     LaunchedEffect(today, revision, refreshKey) {
         try {
-            val loaded = withContext(Dispatchers.IO) { store.load() }
-            plan = loaded
-            val inputs = withContext(Dispatchers.IO) { loadSignals(context, today) }
-            signals = inputs
-            error = false
-            plan = withContext(Dispatchers.IO) {
+            signals = withContext(Dispatchers.IO) {
+                val inputs = loadSignals(context, today)
                 store.update { autoMatch(it, inputs.activities, inputs.historyWindow, today) }
+                inputs
             }
+            error = false
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             error = true
         }
     }
-    fun save(transform: (WinterPlan) -> WinterPlan) {
+    fun refreshCache(cache: GarminMatchCache) {
+        signals = (signals ?: Signals()).withGarminMatchCache(cache)
+    }
+    fun save(matchDate: LocalDate? = null, transform: (WinterPlan) -> WinterPlan) {
         if (saving) return
         saving = true
         scope.launch {
             try {
-                plan = withContext(Dispatchers.IO) {
-                    store.update(transform)
+                val cache = withContext(Dispatchers.IO) {
+                    val date = LocalDate.now()
+                    val garmin = matchDate?.let { loadGarminMatchCache(context, date) }
+                    store.update { stored ->
+                        val updated = transform(stored)
+                        if (garmin != null && matchDate != null && updated.sessions[matchDate] != stored.sessions[matchDate])
+                            garmin.reconcile(updated, date, setOf(matchDate)) else updated
+                    }
+                    garmin
                 }
+                cache?.let(::refreshCache)
                 error = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -122,7 +131,7 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
             save { it.copy(adaptive = transform(it.adaptive)) }
         }
         fun apply(option: Option, workout: Workout?) {
-            save { stored ->
+            save(today) { stored ->
                 val original = stored.session(today)
                 if (original.activityId != null || original.status !in listOf(Status.PLANNED, Status.REPLACED)) stored
                 else {
@@ -162,7 +171,7 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                     WinterRoute.ACTIVITY -> cached.activities.firstOrNull { it.id == selectedActivity }?.let {
                         ActivityPanel(current, it, ::saveAdaptive)
                     }
-                    WinterRoute.CALENDAR -> WeeklyPlanScreen(store, current, cached.activities, today, ::save) { plan = it }
+                    WinterRoute.CALENDAR -> WeeklyPlanScreen(store, current, cached, today, ::save, ::refreshCache)
                     WinterRoute.RECOVERY -> RecoveryScreen(cached, now, outcome.readiness, connected, syncing, sync)
                     WinterRoute.LIBRARY -> WorkoutBuilder(current, cached.activities, archive = { id, archived ->
                         saveAdaptive { it.copy(archived = if (archived) it.archived + id else it.archived - id) }

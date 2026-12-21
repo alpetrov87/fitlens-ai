@@ -132,6 +132,30 @@ internal fun Signals.withBodyLogs(logs: Map<LocalDate, BodyLog>): Signals {
     })
 }
 
+internal data class GarminMatchCache(
+    val activities: List<RecordedActivity>,
+    val historyWindow: Pair<LocalDate, LocalDate>?,
+    val lastSync: java.time.Instant?,
+) {
+    fun reconcile(plan: WinterPlan, today: LocalDate, dates: Set<LocalDate>? = null): WinterPlan =
+        autoMatch(plan, activities, historyWindow, today, dates)
+
+    fun confirmImport(plan: WinterPlan, preview: WeekReview, today: LocalDate, replace: Set<LocalDate>): WinterPlan {
+        val updated = confirmWeek(plan, preview, today, replace)
+        val changed = preview.changedDates(replace)
+        return if (changed.isEmpty()) updated else reconcile(updated, today, changed)
+    }
+}
+
+internal fun loadGarminMatchCache(context: Context, today: LocalDate): GarminMatchCache {
+    val cached = SharedPreferencesImportedMetricsStore(context).activityCacheBetween(
+        today.minusDays(89).toString(), today.toString())
+    return GarminMatchCache(cached.rows.mapNotNull(GarminActivity::asWinterActivity), cached.historyWindow, cached.lastSync)
+}
+
+internal fun Signals.withGarminMatchCache(cache: GarminMatchCache): Signals =
+    copy(activities = cache.activities, historyWindow = cache.historyWindow, lastSync = cache.lastSync)
+
 internal fun loadSignals(context: Context, today: LocalDate): Signals {
     val store = SharedPreferencesImportedMetricsStore(context)
     val from = today.minusDays(89).toString()
@@ -153,6 +177,7 @@ internal fun loadSignals(context: Context, today: LocalDate): Signals {
     val event = events.mapNotNull {
         runCatching { LocalDate.parse(it.date) }.getOrNull()
     }.filter { it >= today }.minOrNull()
-    return Signals(store.activitiesBetween(from, today.toString()).mapNotNull(GarminActivity::asWinterActivity),
-        store.recoveryBetween(from, today.toString()), days, event?.let { ChronoUnit.DAYS.between(today, it) }, store.lastActivitySync(), events, store.activityHistoryWindow())
+    return Signals(recoveryDays = store.recoveryBetween(from, today.toString()), nutrition = days,
+        eventDays = event?.let { ChronoUnit.DAYS.between(today, it) }, events = events)
+        .withGarminMatchCache(loadGarminMatchCache(context, today))
 }
