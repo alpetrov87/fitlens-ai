@@ -49,8 +49,8 @@ internal data class Settings(
 internal data class Session(
     val date: LocalDate,
     val sport: Sport,
-    val minutes: Int,
-    val intensity: Intensity = Intensity.MODERATE,
+    val minutes: Int?,
+    val intensity: Intensity? = Intensity.MODERATE,
     val status: Status = Status.PLANNED,
     val activityId: Long? = null,
     val replaces: Sport? = null,
@@ -58,9 +58,24 @@ internal data class Session(
     val workoutVersion: Int? = null,
     val followUp: Sport? = null,
     val followUpMinutes: Int = 0,
+    val maximumMinutes: Int? = null,
+    val title: String = "",
+    val notes: String = "",
+    val mode: SessionMode = SessionMode.PLANNED,
+    val alternative: Alternative? = null,
+    val templateHint: String? = null,
+    val source: SessionSource = SessionSource.LOCAL,
+    val timezone: String? = null,
+    val ignoredActivityIds: Set<Long> = emptySet(),
 ) {
+    val duration: MinuteRange? get() = minutes?.let { MinuteRange(it, maximumMinutes ?: it) }
+
     init {
-        require(if (sport == Sport.REST) minutes == 0 else minutes in 1..600)
+        require(minutes != null || maximumMinutes == null)
+        require(validDuration(sport, duration))
+        require(validPlanText(title, 120, allowBlank = true) && validPlanText(notes, 500, allowBlank = true))
+        require(templateHint == null || validPlanText(templateHint, 120))
+        require(timezone == null || timezone in java.time.ZoneId.getAvailableZoneIds())
         require(if (followUp == null) followUpMinutes == 0 else followUpMinutes in 1..600)
     }
 }
@@ -78,6 +93,7 @@ internal data class WinterPlan(
     val workouts: List<Workout> = emptyList(),
     val bodyLogs: Map<LocalDate, BodyLog> = emptyMap(),
     val adaptive: AdaptiveData = AdaptiveData(),
+    val weeks: Map<LocalDate, WeekInfo> = emptyMap(),
 ) {
     fun session(date: LocalDate): Session = sessions[date] ?: settings.weekly.getValue(date.dayOfWeek).let {
         Session(date, it, if (it == Sport.REST) 0 else if (it.outdoors || it == Sport.SWIM) 40 else settings.targetMinutes)

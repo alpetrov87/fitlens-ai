@@ -1,0 +1,98 @@
+{
+  "schema": "bair.weekly-plan",
+  "version": 1,
+  "weekStart": "2026-12-21",
+  "timezone": "Europe/Sofia",
+  "title": "Коледна тренировъчна седмица",
+  "days": [
+    {
+      "date": "2026-12-21",
+      "sport": "SWIM",
+      "title": "Плуване",
+      "duration": {
+        "min": 40,
+        "max": 50
+      },
+      "intensity": "MODERATE",
+      "mode": "PLANNED"
+    },
+    {
+      "date": "2026-12-22",
+      "sport": "HIIT",
+      "title": "HIIT",
+      "duration": {
+        "min": 18,
+        "max": 20
+      },
+      "intensity": "HARD",
+      "mode": "PLANNED",
+      "notes": "Любимата досегашна тренировка; избор на съществуващ шаблон, ако е наличен."
+    },
+    {
+      "date": "2026-12-23",
+      "sport": "SWIM",
+      "title": "Плуване",
+      "duration": {
+        "min": 35,
+        "max": 45
+      },
+      "intensity": "MODERATE",
+      "mode": "PLANNED"
+    },
+    {
+      "date": "2026-12-24",
+      "sport": "STRENGTH",
+      "title": "bAIr Winter A",
+      "duration": {
+        "min": 18,
+        "max": 20
+      },
+      "intensity": "MODERATE",
+      "mode": "PLANNED",
+      "templateHint": "bair-winter-a",
+      "notes": "Използвай запазения вариант на тренировката; без автоматична замяна на упражнения."
+    },
+    {
+      "date": "2026-12-25",
+      "sport": "WALK",
+      "title": "Коледна разходка",
+      "duration": {
+        "min": 45,
+        "max": 90
+      },
+      "intensity": "EASY",
+      "mode": "PLANNED",
+      "notes": "Без плуване."
+    },
+    {
+      "date": "2026-12-26",
+      "sport": "REST",
+      "title": "Почивка",
+      "duration": {
+        "min": 0,
+        "max": 0
+      },
+      "intensity": "EASY",
+      "mode": "PLANNED",
+      "alternative": {
+        "sport": "PARK_RUN",
+        "title": "Леко бягане по желание",
+        "duration": {
+          "min": 30,
+          "max": 40
+        },
+        "intensity": "EASY"
+      },
+      "notes": "Ако няма време, остава почивка; без компенсиращ HIIT."
+    },
+    {
+      "date": "2026-12-27",
+      "sport": "ALPINE_SKI",
+      "title": "Ски (условно)",
+      "duration": null,
+      "intensity": null,
+      "mode": "CONDITIONAL",
+      "notes": "Спускания по лесни писти според условията; без ски туринг."
+    }
+  ]
+}

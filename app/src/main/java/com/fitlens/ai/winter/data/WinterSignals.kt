@@ -103,8 +103,8 @@ internal fun GarminActivity.asWinterActivity(): RecordedActivity? {
         ("cycl" in key || "bik" in key) && ("indoor" in key || "virtual" in key) -> Sport.INDOOR_CYCLE
         "cycl" in key || "bik" in key -> Sport.CYCLE
         "backcountry_ski" in key || "ski_tour" in key -> Sport.SKI_TOUR
-        "ski" in key -> Sport.ALPINE_SKI
-        "strength" in key || "functional" in key -> Sport.STRENGTH
+        key in setOf("resort_skiing", "alpine_skiing", "downhill_skiing", "skiing") -> Sport.ALPINE_SKI
+        "strength" in key -> Sport.STRENGTH
         "mobility" in key || "yoga" in key || "stretch" in key -> Sport.MOBILITY
         "recovery" in key -> Sport.RECOVERY
         "hiit" in key -> Sport.HIIT
@@ -113,7 +113,12 @@ internal fun GarminActivity.asWinterActivity(): RecordedActivity? {
     return RecordedActivity(activityId, date, sport, durationSeconds, distanceMeters, elevationGainMeters,
         averageHeartRate, wellness["aerobic"], wellness["trainingLoad"],
         (1..5).mapNotNull { zone -> wellness["hrZone$zone"]?.let { zone to it } }.toMap(), name, activityTypeKey, workoutId, workoutName,
-        runCatching { java.time.LocalDateTime.parse(startTimeLocal.replace(' ', 'T')) }.getOrNull(), exerciseNames, wellness["anaerobic"])
+        runCatching { java.time.LocalDateTime.parse(startTimeLocal.replace(' ', 'T')) }.getOrNull(), exerciseNames, wellness["anaerobic"],
+        startTimeGmt?.let { raw ->
+            val iso = raw.replace(' ', 'T')
+            runCatching { java.time.Instant.parse(iso) }.getOrNull()
+                ?: runCatching { java.time.LocalDateTime.parse(iso).toInstant(java.time.ZoneOffset.UTC) }.getOrNull()
+        })
 }
 
 internal fun Signals.withBodyLogs(logs: Map<LocalDate, BodyLog>): Signals {

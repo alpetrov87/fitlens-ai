@@ -49,6 +49,7 @@ internal fun WinterDashboard(plan: WinterPlan, signals: Signals, now: ZonedDateT
         }
         IconButton(onClick = { open(WinterRoute.SETTINGS) }) { Icon(Icons.Default.Settings, winterTitle(WinterRoute.SETTINGS)) }
     }
+    OutlinedButton(onClick = { open(WinterRoute.CALENDAR) }) { Text(winterTitle(WinterRoute.CALENDAR)) }
     WorkoutHeroCard(outcome, view, another)
     val today = now.toLocalDate()
     val balance = trainingBalance(plan, signals, today, 7)

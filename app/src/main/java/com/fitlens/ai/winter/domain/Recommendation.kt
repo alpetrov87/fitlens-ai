@@ -80,8 +80,10 @@ internal fun recommend(
                 it != Conditions.UNSUITABLE && (sport !in listOf(Sport.ALPINE_SKI, Sport.SKI_TOUR) || it == Conditions.WINTER_SUITABLE)
             } == true)
 
-    val minutes = minOf(time.coerceIn(0, 600), session.minutes)
-    if (minutes < session.minutes) reasons += Reason.TIME
+    // A recommendation can use available time as a working input. It never writes an imported duration.
+    val recommendationTarget = session.duration?.max ?: time.coerceIn(0, 600)
+    val minutes = minOf(time.coerceIn(0, 600), recommendationTarget)
+    if (minutes < recommendationTarget) reasons += Reason.TIME
     val planned = session.sport
     if (planned.equipment != null && planned.equipment !in settings.equipment) reasons += Reason.EQUIPMENT
     if (planned.outdoors) {
@@ -92,7 +94,7 @@ internal fun recommend(
     val intensity = when {
         reduced || eventNear || recoveryKnown == 0 -> Intensity.EASY
         settings.goal in listOf(Goal.BASE, Goal.WEIGHT) && planned.aerobic -> Intensity.EASY
-        else -> session.intensity
+        else -> session.intensity ?: Intensity.EASY
     }
     fun option(sport: Sport): Option {
         if (sport == Sport.REST) return rest

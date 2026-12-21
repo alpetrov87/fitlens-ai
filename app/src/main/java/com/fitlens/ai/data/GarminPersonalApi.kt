@@ -241,6 +241,7 @@ class GarminPersonalApi(
             name = optString("activityName").ifBlank { sport.replace('_', ' ').replaceFirstChar { it.uppercase() } },
             activityTypeKey = sport,
             startTimeLocal = optString("startTimeLocal"),
+            startTimeGmt = optString("startTimeGMT").ifBlank { null },
             durationSeconds = optNullableDouble("duration"),
             distanceMeters = optNullableDouble("distance"),
             calories = optNullableDouble("calories")?.toInt(),

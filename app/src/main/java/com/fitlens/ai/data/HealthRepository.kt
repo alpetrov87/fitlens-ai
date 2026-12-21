@@ -55,6 +55,7 @@ data class GarminActivity(
     val workoutId: Long? = null,
     val workoutName: String? = null,
     val exerciseNames: Set<String> = emptySet(),
+    val startTimeGmt: String? = null,
 )
 
 data class GarminRecoveryDay(

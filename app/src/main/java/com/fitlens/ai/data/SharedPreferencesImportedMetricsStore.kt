@@ -191,6 +191,7 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
     private fun GarminActivity.toJson() = JSONObject()
         .put("wellness", JSONObject(wellness)).put("activityId", activityId).put("name", name).put("activityTypeKey", activityTypeKey)
         .put("startTimeLocal", startTimeLocal).put("durationSeconds", durationSeconds.jsonValue())
+        .put("startTimeGmt", startTimeGmt)
         .put("distanceMeters", distanceMeters.jsonValue()).put("calories", calories.jsonValue())
         .put("steps", steps.jsonValue()).put("averageHeartRate", averageHeartRate.jsonValue())
         .put("maxHeartRate", maxHeartRate.jsonValue()).put("elevationGainMeters", elevationGainMeters.jsonValue())
@@ -199,6 +200,7 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
     private fun JSONObject.toActivity() = GarminActivity(
         activityId = getLong("activityId"), name = getString("name"),
         activityTypeKey = getString("activityTypeKey"), startTimeLocal = getString("startTimeLocal"),
+        startTimeGmt = optString("startTimeGmt").ifBlank { null },
         durationSeconds = optNullableDouble("durationSeconds"), distanceMeters = optNullableDouble("distanceMeters"),
         calories = optNullableInt("calories"), steps = optNullableInt("steps"),
         averageHeartRate = optNullableInt("averageHeartRate"), maxHeartRate = optNullableInt("maxHeartRate"),

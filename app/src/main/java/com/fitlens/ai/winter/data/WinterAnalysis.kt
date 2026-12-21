@@ -46,6 +46,42 @@ internal fun trainingReport(
     val upcoming = signals.events.filter { it.date >= today.toString() }.sortedBy { it.date }.take(if (full) 10 else 1)
     appendLine(l("Upcoming races", "Предстоящи състезания") + " · " + upcoming.joinToString { "${it.date} ${clean(it.title)}" }.ifBlank { unknown })
     for ((provider, score) in scores) appendLine("${clean(provider)} · ${clean(score)}")
+    heading(l("Weekly training plan and adherence", "Седмичен тренировъчен план и изпълнение"))
+    val activitiesById = signals.activities.associateBy(RecordedActivity::id)
+    for (week in listOf(today.monday(), today.monday().plusWeeks(1))) {
+        val days = plan.sessions.values.filter { it.date in week..week.plusDays(6) }.sortedBy(Session::date)
+        appendLine("$week – ${week.plusDays(6)}" + (plan.weeks[week]?.let { " · ${clean(it.title)} · ${it.timezone}" } ?: ""))
+        if (days.isEmpty()) appendLine(l("No saved sessions", "Няма записани сесии"))
+        val required = days.filter { it.date <= today && it.sport != Sport.REST && it.mode == SessionMode.PLANNED }
+        val completed = required.count { it.status == Status.COMPLETED || it.activityId != null }
+        if (required.isNotEmpty()) appendLine(l("Required sessions completed", "Изпълнени задължителни сесии") +
+            " · $completed/${required.size}")
+        for (day in days) {
+            val duration = day.duration?.let { if (it.min == it.max) "${it.min} min" else "${it.min}–${it.max} min" }
+                ?: if (day.mode == SessionMode.CONDITIONAL) l("Depending on conditions", "Според условията") else unknown
+            val state = when {
+                day.activityId != null -> "${day.status} · Garmin #${day.activityId}"
+                day.status == Status.COMPLETED -> l("Completed manually", "Изпълнена ръчно")
+                day.sport == Sport.REST && day.status != Status.SKIPPED -> l("Planned rest", "Планирана почивка")
+                else -> day.status.name
+            }
+            appendLine("- ${day.date} · ${clean(day.title).ifBlank { day.sport.name }} · ${day.sport} · $duration" +
+                (day.intensity?.let { " · $it" } ?: "") + " · ${day.mode} · $state")
+            if (day.notes.isNotBlank()) appendLine("  ${l("Notes", "Бележки")} · ${clean(day.notes)}")
+            day.alternative?.let { appendLine("  ${l("Optional alternative", "Незадължителна алтернатива")} · ${clean(it.title)} · ${it.sport}") }
+            day.activityId?.let { id ->
+                val row = activitiesById[id]
+                if (row == null) appendLine("  " + l("Garmin activity absent from current import", "Garmin активността липсва от текущия импорт"))
+                else {
+                    val metrics = listOfNotNull(row.seconds?.takeIf { it.isFinite() && it > 0 }?.let { "${num(it / 60)} min" },
+                        row.heartRate?.let { "$it bpm" }, row.aerobicEffect?.let { "TE ${num(it)}" },
+                        row.anaerobicEffect?.let { "Anaerobic TE ${num(it)}" }, row.load?.let { "Load ${num(it)}" },
+                        row.distanceMeters?.let { "${num(it / 1000)} km" }, row.elevationMeters?.let { "${num(it)} m ↑" })
+                    if (metrics.isNotEmpty()) appendLine("  " + l("Actual", "Реално") + " · " + metrics.joinToString(" · "))
+                }
+            }
+        }
+    }
     for (days in listOf(1, 7, 28, 90)) {
         val balance = trainingBalance(plan, signals, today, days)
         val nutrition = foodSummary(signals, plan.adaptive.confirmedDiary, today, days)

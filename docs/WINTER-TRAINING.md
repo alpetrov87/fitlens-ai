@@ -30,3 +30,7 @@ The bAIr A/B, bAIr 2.0 A/B and HIIT entries are template types. The base reposit
 Domain rules live under `winter/domain`; the Android storage, provider adapters and report input live in `winter/data`; Compose screens live in `winter/ui`. Existing Garmin/MFP data stays in its original stores, while a separate, versioned private preference holds plans, workouts and manual logs. Older local plan documents receive defaults for new fields and unsupported schemas are rejected before writes.
 
 Run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` and `node scripts/test-utmb-browser.cjs`. For a device check, switch seasons in light and dark mode, relaunch the app and confirm that it remembers the mode. In airplane mode, verify weekly defaults, date overrides, template editing, JSON, FIT export and manual observations. Copy a FIT export to a compatible watch, then check the step names, durations, repetitions and rounds before starting the workout. With a real Garmin import, test an unambiguous date and a date with two similar activities. Check that the nutrition window leaves unlogged dates unknown.
+
+## Weekly plan
+
+For the weekly editor, ChatGPT JSON format, offline import and Garmin matching, see [Weekly training plan](WEEKLY-PLAN.md).

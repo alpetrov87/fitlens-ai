@@ -19,13 +19,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZonedDateTime
-import java.time.temporal.TemporalAdjusters
 
 @Composable
-internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean, sync: () -> Unit) {
+internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean, sync: () -> Unit,
+    entry: WinterRoute = WinterRoute.DASHBOARD, exit: () -> Unit = {},
+) {
     val context = LocalContext.current.applicationContext
     val store = remember(context) { WinterStore(context) }
     val scope = rememberCoroutineScope()
@@ -34,7 +34,8 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
     var error by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
-    var route by rememberSaveable { mutableStateOf(WinterRoute.DASHBOARD) }
+    var route by rememberSaveable { mutableStateOf(entry) }
+    var calendarBack by rememberSaveable { mutableStateOf<WinterRoute?>(null) }
     var activityBack by rememberSaveable { mutableStateOf(WinterRoute.BALANCE) }
     var selectedActivity by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedOption by rememberSaveable { mutableIntStateOf(0) }
@@ -45,7 +46,6 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
     var soreness by rememberSaveable { mutableStateOf<Int?>(null) }
     var weather by remember { mutableStateOf(emptyMap<Location, Weather>()) }
     var manualWeather by remember { mutableStateOf(emptyMap<Location, Weather>()) }
-    var week by rememberSaveable { mutableIntStateOf(0) }
     var today by remember { mutableStateOf(LocalDate.now()) }
     LifecycleResumeEffect(Unit) {
         today = LocalDate.now()
@@ -59,8 +59,8 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
             val inputs = withContext(Dispatchers.IO) { loadSignals(context, today) }
             signals = inputs
             error = false
-            if (loaded.settings.enabled && autoMatch(loaded, inputs.activities) != loaded) {
-                plan = withContext(Dispatchers.IO) { store.update { autoMatch(it, inputs.activities) } }
+            plan = withContext(Dispatchers.IO) {
+                store.update { autoMatch(it, inputs.activities, inputs.historyWindow, today) }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -74,7 +74,7 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
         scope.launch {
             try {
                 plan = withContext(Dispatchers.IO) {
-                    store.update { autoMatch(transform(it), signals?.activities.orEmpty()) }
+                    store.update(transform)
                 }
                 error = false
             } catch (cancelled: CancellationException) {
@@ -85,9 +85,13 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
         }
     }
     fun back() {
+        if (route == WinterRoute.CALENDAR && calendarBack == null && entry == WinterRoute.CALENDAR) {
+            exit()
+            return
+        }
         route = when (route) {
             WinterRoute.ACTIVITY -> activityBack
-            WinterRoute.CALENDAR -> WinterRoute.BALANCE
+            WinterRoute.CALENDAR -> calendarBack ?: WinterRoute.DASHBOARD
             else -> WinterRoute.DASHBOARD
         }
     }
@@ -123,11 +127,12 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                 if (original.activityId != null || original.status !in listOf(Status.PLANNED, Status.REPLACED)) stored
                 else {
                     val changed = original.sport != option.sport
-                    val next = original.copy(sport = option.sport, minutes = option.minutes, intensity = option.intensity,
+                    val next = original.copy(sport = option.sport, minutes = option.minutes, maximumMinutes = null, intensity = option.intensity,
+                        mode = SessionMode.PLANNED, title = original.title.takeUnless { changed }.orEmpty(),
                         status = if (changed) Status.REPLACED else original.status,
                         replaces = original.replaces ?: original.sport.takeIf { changed },
-                        workoutId = workout?.id ?: original.workoutId.takeUnless { changed || option.minutes < original.minutes },
-                        workoutVersion = workout?.version ?: original.workoutVersion.takeUnless { changed || option.minutes < original.minutes },
+                        workoutId = workout?.id ?: original.workoutId.takeUnless { changed || option.minutes < (original.duration?.max ?: 0) },
+                        workoutVersion = workout?.version ?: original.workoutVersion.takeUnless { changed || option.minutes < (original.duration?.max ?: 0) },
                         followUp = option.followUp, followUpMinutes = option.followUpMinutes)
                     stored.copy(sessions = stored.sessions + (today to next),
                         workouts = if (workout != null && stored.workouts.none { it.id == workout.id }) stored.workouts + workout else stored.workouts)
@@ -138,7 +143,7 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (route) {
-                    WinterRoute.DASHBOARD -> WinterDashboard(current, cached, now, outcome, open = { route = it },
+                    WinterRoute.DASHBOARD -> WinterDashboard(current, cached, now, outcome, open = { if (it == WinterRoute.CALENDAR) calendarBack = WinterRoute.DASHBOARD; route = it },
                         view = { selectedOption = 0; route = WinterRoute.TODAY_WORKOUT }, another = { quick = true })
                     WinterRoute.TODAY_WORKOUT -> {
                         val option = (listOf(outcome.advice.primary) + outcome.advice.alternatives).getOrElse(selectedOption) { outcome.advice.primary }
@@ -151,28 +156,13 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                         Button(enabled = !saving && session.activityId == null && session.status in listOf(Status.PLANNED, Status.REPLACED),
                             onClick = { apply(option, workout) }) { Text(label("Apply to today's plan", "Приложи към днешния план")) }
                     }
-                    WinterRoute.BALANCE -> BalanceScreen(current, cached, now, calendar = { route = WinterRoute.CALENDAR }) {
+                    WinterRoute.BALANCE -> BalanceScreen(current, cached, now, calendar = { calendarBack = WinterRoute.BALANCE; route = WinterRoute.CALENDAR }) {
                         activityBack = WinterRoute.BALANCE; selectedActivity = it; route = WinterRoute.ACTIVITY
                     }
                     WinterRoute.ACTIVITY -> cached.activities.firstOrNull { it.id == selectedActivity }?.let {
                         ActivityPanel(current, it, ::saveAdaptive)
                     }
-                    WinterRoute.CALENDAR -> {
-                        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(week.toLong())
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = { week-- }) { Text(label("Previous", "Предишна")) }
-                            TextButton(onClick = { week = 0 }) { Text(monday.toString()) }
-                            TextButton(onClick = { week++ }) { Text(label("Next", "Следваща")) }
-                        }
-                        (0L..6L).forEach { offset ->
-                            val date = monday.plusDays(offset)
-                            key(date) {
-                                SessionEditor(current, current.session(date), cached.activities,
-                                    save = { session -> save { it.copy(sessions = it.sessions + (date to session)) } },
-                                    link = { id -> save { linkActivity(it, date, id, cached.activities) } })
-                            }
-                        }
-                    }
+                    WinterRoute.CALENDAR -> WeeklyPlanScreen(store, current, cached.activities, today, ::save) { plan = it }
                     WinterRoute.RECOVERY -> RecoveryScreen(cached, now, outcome.readiness, connected, syncing, sync)
                     WinterRoute.LIBRARY -> WorkoutBuilder(current, cached.activities, archive = { id, archived ->
                         saveAdaptive { it.copy(archived = if (archived) it.archived + id else it.archived - id) }
