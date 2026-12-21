@@ -248,7 +248,7 @@ class WeeklyPlanTest {
         val report = trainingReport(linked, Signals(activities = listOf(swim())),
             ZonedDateTime.parse("2026-12-27T18:00:00+02:00[Europe/Sofia]"), ReportFormat.COMPACT, bg = false)
         assertTrue(report.contains("Required sessions completed · 1/5"))
-        assertTrue(report.contains("Actual · 45 min"))
+        assertTrue(report.contains("Actual · 45.0 min"))
         assertTrue(report.contains("Depending on conditions"))
         assertTrue(report.contains("Optional alternative"))
         assertTrue(report.indexOf("Upcoming races") < report.indexOf("Weekly training plan and adherence"))
@@ -302,6 +302,6 @@ class WeeklyPlanTest {
         }
 
         private fun <T> proxy(type: Class<T>, call: java.lang.reflect.InvocationHandler): T =
-            type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type), call))
+            checkNotNull(type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type), call)))
     }
 }
