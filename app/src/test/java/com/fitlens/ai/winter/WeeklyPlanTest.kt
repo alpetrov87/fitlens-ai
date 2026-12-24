@@ -149,6 +149,28 @@ class WeeklyPlanTest {
         assertNull(saved.sessions[monday.plusDays(1)])
     }
 
+    @Test fun dailySyncReconcilesManualAndJsonSwimsWithoutOpeningCalendar() {
+        val date = LocalDate.now().minusDays(1)
+        val json = parseWeek(source.replaceFirst("SWIM", "SWIMMING").replaceFirst("\"min\": 40", "\"min\": 35")
+            .replaceFirst("\"max\": 50", "\"max\": 45"), Settings())
+        for (day in listOf(Session(date, Sport.SWIM, 35, maximumMinutes = 45), json.days.first().copy(date = date))) {
+            val context = memoryContext().first
+            val store = WinterStore(context)
+            val metrics = com.fitlens.ai.data.SharedPreferencesImportedMetricsStore(context)
+            store.update { it.copy(sessions = mapOf(date to day)) }
+            val row = GarminActivity(activityId = 741, name = "Pool Swim", activityTypeKey = "SWIMMING",
+                startTimeLocal = "$date 10:00:00", durationSeconds = 36.7 * 60, distanceMeters = 1500.0,
+                calories = null, steps = null, averageHeartRate = 135, maxHeartRate = null, elevationGainMeters = null)
+            repeat(2) { metrics.replaceGarminActivities(date.toString(), listOf(row, row)) }
+            assertEquals(741L, store.load().session(date).activityId)
+            val cache = loadGarminMatchCache(context, date)
+            assertEquals(1, cache.activities.size)
+            store.update { unlinkActivity(it, it.session(date)) }
+            metrics.replaceGarminActivities(date.toString(), listOf(row))
+            assertNull(store.load().session(date).activityId)
+        }
+    }
+
     @Test fun importImmediatelyLinksAnAlreadyCachedSameDayPoolSwimExactlyOnce() {
         val cached = GarminActivity(activityId = 741, name = "Pool swim", activityTypeKey = "lap_swimming",
             startTimeLocal = "${monday} 10:00:00", durationSeconds = 46.0 * 60, distanceMeters = 1500.0,
@@ -364,6 +386,8 @@ class WeeklyPlanTest {
         fun snapshot(): Map<String, String> = values.toMap()
         val preferences: SharedPreferences = proxy(SharedPreferences::class.java) { _, method, args ->
             when (method.name) {
+                "contains" -> values.containsKey(args[0])
+                "getLong" -> values[args[0]]?.toLong() ?: args[1]
                 "getString" -> values[args[0]] ?: args[1]
                 "edit" -> editor()
                 else -> error("Unexpected call ${method.name}")
@@ -374,6 +398,7 @@ class WeeklyPlanTest {
             val pending = mutableMapOf<String, String?>()
             return proxy(SharedPreferences.Editor::class.java) { self, method, args ->
                 when (method.name) {
+                    "putLong" -> { pending[args[0] as String] = args[1].toString(); self }
                     "putString" -> { pending[args[0] as String] = args[1] as String?; self }
                     "commit" -> {
                         pending.forEach { (key, value) -> if (value == null) values.remove(key) else values[key] = value }

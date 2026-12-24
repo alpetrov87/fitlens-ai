@@ -181,6 +181,22 @@ class GarminPersonalApi(
                 wellnessValue(summaryJson, "totalKilocalories")?.takeIf { it > 0 }?.let { put("totalExpenditure", it) }
             })
         }
+        // An intraday snapshot cannot become a closed-day total just because midnight passed.
+        val yesterday = LocalDate.parse(date).minusDays(1).toString()
+        val closed = optionalRecovery {
+            getJson(token, "$BASE_URL/usersummary-service/usersummary/daily?calendarDate=$yesterday", "дневното обобщение")
+        } as? JSONObject
+        if (closed != null && closed.optString("calendarDate") == yesterday) {
+            val existing = recovery[yesterday] ?: GarminRecoveryDay(yesterday)
+            recovery[yesterday] = existing.copy(wellness = existing.wellness + buildMap {
+                wellnessValue(closed, "restingHeartRate")?.takeIf { it > 0 }?.let { put("restingHr", it) }
+                wellnessValue(closed, "activeKilocalories")?.let { put("activeCalories", it) }
+                wellnessValue(closed, "totalKilocalories")?.takeIf { it > 0 }?.let {
+                    put("totalExpenditure", it)
+                    put("closedExpenditure", it)
+                }
+            })
+        }
         return GarminDayData(summary.copy(garminNutritionJson = nutrition?.json,
             garminNutritionStatus = nutritionStatus), activities, recovery.values.toList())
     }

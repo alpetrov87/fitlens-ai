@@ -96,6 +96,9 @@ internal fun trainingReport(
     }
     appendLine(l("Intake − total expenditure (+ surplus, − deficit), confirmed closed days only. Active kcal already included. Recorded totals include partial today. Gap uses protein/carbs/fat 4/4/9 kcal/g and reported alcohol kcal only. Rounding and fiber may contribute.",
         "Прием − общ разход (+ излишък, − дефицит) за потвърдени приключени дни. Активните kcal са включени. Записаните суми включват непълния ден. Разлика по Б/В/М 4/4/9 kcal/g и само отчетен алкохол. Възможни са закръгляне и фибри."))
+    val partial = signals.nutrition.firstOrNull { it.date == today }
+    appendLine(l("Today so far · intake / expenditure kcal", "Днес до момента · прием / разход kcal") +
+        " · ${num(partial?.calories)} / ${num(partial?.expenditure)}")
     for (days in if (full) listOf(1, 7, 28, 90) else listOf(7)) {
         val balance = trainingBalance(plan, signals, today, days)
         val nutrition = foodSummary(signals, plan.adaptive.confirmedDiary, today, days)
@@ -114,6 +117,14 @@ internal fun trainingReport(
             " · " + nutrition.totals.joinToString(" / ", transform = ::num))
         appendLine(l("Balance on confirmed days / total expenditure / active kcal", "Баланс за потвърдени дни / общ разход / активни kcal") +
             " · ${num(nutrition.balance)} / ${num(nutrition.totalExpenditure)} / ${num(nutrition.activeCalories)}")
+        val sign = when {
+            nutrition.balance == null -> unknown
+            nutrition.balance > 0 -> l("Surplus", "Излишък")
+            nutrition.balance < 0 -> l("Deficit", "Дефицит")
+            else -> l("Balanced", "Равновесие")
+        }
+        appendLine("$sign · " + l("Mean kcal per paired day", "Средно kcal на ден с двойка") +
+            " · " + num(nutrition.balance?.div(nutrition.pairs)))
         appendLine(l("Paired days / expenditure days", "Дни с двойки / дни с разход") + " · ${nutrition.pairs} / ${nutrition.expenditureDays}")
         val samples = signals.recoveryDays.distinctBy { it.date }.filter { it.date in today.minusDays(days - 1L).toString()..today.toString() }
         appendLine(l("Including today · HRV/RHR/sleep samples", "С днешния ден · HRV/пулс/сън брой") +

@@ -73,9 +73,24 @@ internal sealed interface GarminMatch {
 internal fun reviewGarminMatches(
     plan: WinterPlan, activities: List<RecordedActivity>, historyWindow: Pair<LocalDate, LocalDate>?, today: LocalDate,
 ): Map<LocalDate, GarminMatch> {
-    val results = plan.sessions.values.filter {
-        it.sport != Sport.REST && it.activityId == null && it.status in setOf(Status.PLANNED, Status.REPLACED)
-    }.associate { session -> session.date to reviewGarminMatch(plan, session, activities, historyWindow, today) }
+    return reviewExecution(plan, activities, historyWindow, today)
+        .filterKeys { !it.followUp }.mapKeys { it.key.date }
+}
+
+private data class Slot(val date: LocalDate, val followUp: Boolean)
+
+private fun reviewExecution(
+    plan: WinterPlan, activities: List<RecordedActivity>, historyWindow: Pair<LocalDate, LocalDate>?, today: LocalDate,
+): Map<Slot, GarminMatch> {
+    val results = buildMap {
+        for (day in plan.sessions.values) {
+            if (day.status == Status.SKIPPED) continue
+            if (day.sport != Sport.REST && !day.done)
+                put(Slot(day.date, false), reviewGarminMatch(plan, day, activities, historyWindow, today))
+            if (day.followUp != null && day.followUpId == null)
+                put(Slot(day.date, true), reviewGarminMatch(plan, day.secondSession(), activities, historyWindow, today))
+        }
+    }
     val claims = results.values.filterIsInstance<GarminMatch.Candidate>().groupingBy { it.id }.eachCount()
     return results.mapValues { (_, match) ->
         if (match is GarminMatch.Candidate && claims.getValue(match.id) > 1)
@@ -113,18 +128,11 @@ internal fun autoMatch(
     plan: WinterPlan, activities: List<RecordedActivity>, historyWindow: Pair<LocalDate, LocalDate>?, today: LocalDate,
     dates: Set<LocalDate>? = null,
 ): WinterPlan {
-    val primary = reviewGarminMatches(plan, activities, historyWindow, today).entries.fold(plan) { current, (date, match) ->
-        if (match is GarminMatch.Candidate && (dates == null || date in dates))
-            linkActivity(current, date, match.id, activities) else current
+    return reviewExecution(plan, activities, historyWindow, today).entries.fold(plan) { current, (slot, match) ->
+        if (match !is GarminMatch.Candidate || dates != null && slot.date !in dates) current
+        else if (slot.followUp) current.setSecondLink(current.session(slot.date), match.id, activities)
+        else linkActivity(current, slot.date, match.id, activities)
     }
-    val pending = primary.sessions.values.filter { it.followUp != null && it.followUpId == null &&
-        it.status != Status.SKIPPED && (dates == null || it.date in dates) }
-    val claims = pending.mapNotNull { day ->
-        val result = reviewGarminMatch(primary, day.secondSession(), activities, historyWindow, today)
-        (result as? GarminMatch.Candidate)?.let { day to it.id }
-    }
-    val unique = claims.groupBy { it.second }.values.mapNotNull { it.singleOrNull() }
-    return primary.copy(sessions = primary.sessions + unique.associate { (day, id) -> day.date to day.copy(followUpId = id) })
 }
 
 internal fun Session.secondSession() = Session(date, requireNotNull(followUp), followUpMinutes,

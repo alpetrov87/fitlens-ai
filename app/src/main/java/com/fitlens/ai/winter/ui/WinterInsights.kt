@@ -107,7 +107,7 @@ internal fun RecoveryScreen(signals: Signals, now: ZonedDateTime, readiness: Rea
         val lastDate = rows.keys.filter { it <= dates.last() && get(it) != null }.maxOrNull()
         val mean = recent.filterNotNull().takeIf { it.isNotEmpty() }?.average()
         val detail = label("Last observation", "Последно измерване") + " · " + (lastDate ?: label("Unknown", "Неизвестно")) +
-            "  •  " + label("Period mean", "Средно за периода") + " · " + metric(mean, unit)
+            "  •  " + label("Period mean", "Средно за периода") + " · " + metric(mean, unit) + " · n=${recent.count { it != null }}/$days"
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(title, detail)

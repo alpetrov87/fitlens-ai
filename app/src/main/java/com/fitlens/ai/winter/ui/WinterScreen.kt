@@ -79,7 +79,7 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                     val garmin = matchDate?.let { loadGarminMatchCache(context, date) }
                     store.update { stored ->
                         val updated = transform(stored)
-                        if (garmin != null && matchDate != null && updated.sessions[matchDate] != stored.sessions[matchDate])
+                        if (garmin != null && updated.sessions[matchDate] != stored.sessions[matchDate])
                             garmin.reconcile(updated, date) else updated
                     }
                     garmin
@@ -142,7 +142,8 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                         replaces = original.replaces ?: original.sport.takeIf { changed },
                         workoutId = workout?.id ?: original.workoutId.takeUnless { changed || option.minutes < (original.duration?.max ?: 0) },
                         workoutVersion = workout?.version ?: original.workoutVersion.takeUnless { changed || option.minutes < (original.duration?.max ?: 0) },
-                        followUp = option.followUp, followUpMinutes = option.followUpMinutes)
+                        followUp = option.followUp ?: original.followUp,
+                        followUpMinutes = if (option.followUp == null) original.followUpMinutes else option.followUpMinutes)
                     stored.copy(sessions = stored.sessions + (today to next),
                         workouts = if (workout != null && stored.workouts.none { it.id == workout.id }) stored.workouts + workout else stored.workouts)
                 }

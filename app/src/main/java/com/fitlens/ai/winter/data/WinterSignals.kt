@@ -5,7 +5,6 @@ import com.fitlens.ai.data.*
 import com.fitlens.ai.winter.domain.*
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 
 internal data class NutritionDay(
     val date: LocalDate,
@@ -22,10 +21,14 @@ internal data class NutritionDay(
     val alcoholCalories: Double? = null,
     val confirmed: Boolean = false,
     val activeCalories: Double? = null,
+    val partialExpenditure: Boolean = false,
+    val manualExpenditure: Double? = null,
 ) {
     val validIntake get() = calories != null && calories.isFinite() && calories > 0
-    val validTotal get() = expenditure != null && expenditure.isFinite() && expenditure > 0 &&
-        (activeCalories == null || expenditure >= activeCalories)
+    val closedTotal get() = (if (partialExpenditure) manualExpenditure else expenditure)?.takeIf {
+        it.isFinite() && it > 0 && (activeCalories == null || it >= activeCalories)
+    }
+    val validTotal get() = closedTotal != null
     val macroDifference: Double? get() = if (calories != null && protein != null && carbs != null && fat != null)
         calories - (protein * 4 + carbs * 4 + fat * 9 + (alcoholCalories ?: 0.0)) else null
     val possiblyIncomplete: Boolean get() = loggedMeals < 3 || listOf(calories, protein, carbs, fat).any { it == null }
@@ -81,7 +84,7 @@ internal data class Signals(
             closed.mapNotNull(NutritionDay::protein).averageKnown(),
             closed.mapNotNull(NutritionDay::carbs).averageKnown(),
             closed.mapNotNull(NutritionDay::fat).averageKnown(),
-            closed.filter { it.validTotal }.mapNotNull { it.calories!! - it.expenditure!! }.averageKnown())
+            closed.filter { it.validTotal }.mapNotNull { it.calories!! - it.closedTotal!! }.averageKnown())
     }
 }
 
@@ -113,11 +116,14 @@ internal fun GarminActivity.asWinterActivity(): RecordedActivity? {
 internal fun Signals.withBodyLogs(logs: Map<LocalDate, BodyLog>): Signals {
     val diary = nutrition.associateBy(NutritionDay::date)
     val active = recoveryDays.associate { it.date to it.wellness["activeCalories"] }
+    val closed = recoveryDays.associate { LocalDate.parse(it.date) to it.wellness["closedExpenditure"] }
     val expenditure = recoveryDays.mapNotNull { day -> day.wellness["totalExpenditure"]?.let { LocalDate.parse(day.date) to it } }.toMap()
     return copy(nutrition = (diary.keys + logs.keys + expenditure.keys).map { date ->
         val day = diary[date] ?: NutritionDay(date, null, null, null, null, 0, hasDiary = false)
         val log = logs[date]
-        day.copy(weight = log?.weight, expenditure = expenditure[date] ?: log?.totalExpenditure, activeCalories = active[date.toString()])
+        day.copy(weight = log?.weight, expenditure = closed[date] ?: expenditure[date] ?: log?.totalExpenditure,
+            manualExpenditure = log?.totalExpenditure, partialExpenditure = expenditure[date] != null && closed[date] == null,
+            activeCalories = active[date.toString()])
     })
 }
 

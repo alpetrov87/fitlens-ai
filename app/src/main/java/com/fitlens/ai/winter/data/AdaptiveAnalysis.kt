@@ -66,6 +66,8 @@ internal fun assessRecovery(plan: WinterPlan, signals: Signals, now: ZonedDateTi
 }
 
 internal fun Signals.recent(now: ZonedDateTime): List<RecordedActivity> = activities.distinctBy(RecordedActivity::id).filter {
+    val instant = it.instant
+    if (instant != null) return@filter instant in now.toInstant().minus(Duration.ofHours(48))..now.toInstant()
     val local = it.startedAt
     if (local == null) it.date in now.toLocalDate().minusDays(1)..now.toLocalDate()
     else local in now.toLocalDateTime().minusHours(48)..now.toLocalDateTime()
@@ -154,7 +156,9 @@ internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time:
             DailyState.DAILY_PLAN_COMPLETED, signals.activities.distinctBy { it.id }.filter { it.id in ids },
             plan.execution().filter { it.date > today && it.required && !it.done && it.status != Status.SKIPPED }.minByOrNull { it.date })
     }
-    if (saved.isNotEmpty() && pending == null || profile.temporary.isNotBlank())
+    if (profile.temporary.isNotBlank())
+        return AdaptiveAdvice(Advice(rest, emptyList(), setOf(Reason.RECOVERY), Confidence.LOW), readiness, setOf(AdaptiveReason.RECOVERY), null)
+    if (saved.isNotEmpty() && pending == null)
         return AdaptiveAdvice(Advice(rest, emptyList(), setOf(Reason.SCHEDULE), Confidence.HIGH), readiness, emptySet(), null)
     if (venue == Venue.REST || limit < 5) {
         return AdaptiveAdvice(Advice(rest, emptyList(), emptySet(), Confidence.LOW), readiness, reasons + AdaptiveReason.AVAILABILITY, null)
@@ -256,12 +260,12 @@ internal fun foodSummary(signals: Signals, confirmed: Set<LocalDate>, today: Loc
     val rows = window.filter(NutritionDay::hasDiary)
     val complete = rows.filter { it.date < today && it.date in confirmed && it.validIntake }
     val pairs = complete.filter { it.validTotal }
-    val totalsByDay = window.filter { it.date < today && it.validTotal }.mapNotNull { it.expenditure }
+    val totalsByDay = window.filter { it.date < today && it.validTotal }.mapNotNull { it.closedTotal }
     val totals = listOf<(NutritionDay) -> Double?>(
         { it.calories }, { it.protein }, { it.carbs }, { it.fat }, { it.alcoholCalories }, { it.sugar }, { it.fiber }, { it.macroDifference }
     ).map { field -> rows.mapNotNull(field).sumPresent() }
     return FoodSummary(rows.size, complete.size, rows.size - complete.size, days - rows.size, totals,
-        pairs.mapNotNull { row -> row.expenditure?.let { total -> row.calories?.minus(total) } }.sumPresent(),
+        pairs.mapNotNull { row -> row.closedTotal?.let { total -> row.calories?.minus(total) } }.sumPresent(),
         window.mapNotNull(NutritionDay::activeCalories).sumPresent(), totalsByDay.sumPresent(), pairs.size, totalsByDay.size)
 }
 

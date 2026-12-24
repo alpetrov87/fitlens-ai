@@ -63,6 +63,31 @@ class AdaptiveTrainingTest {
         assertEquals(45.0, signals.trend(today, 7).hrv!!, 0.01)
     }
 
+    @Test fun intradaySnapshotDoesNotBecomeConfirmedAtMidnight() {
+        val date = today.minusDays(1)
+        val diary = NutritionDay(date, 2100.0, null, null, null, 2)
+        fun summary(values: Map<String, Double>) = foodSummary(Signals(nutrition = listOf(diary),
+            recoveryDays = listOf(GarminRecoveryDay(date.toString(), wellness = values))).withBodyLogs(emptyMap()), setOf(date), today, 7)
+        val values = mapOf("totalExpenditure" to 900.0, "activeCalories" to 300.0)
+        assertNull(summary(values).balance)
+        assertEquals(100.0, summary(values + ("closedExpenditure" to 2000.0)).balance!!, 0.001)
+    }
+
+    @Test fun competingSessionsAndNonRequiredDays() {
+        val day = Session(today, Sport.SWIM, 30, followUp = Sport.SWIM, followUpMinutes = 30)
+        val plan = WinterPlan(sessions = mapOf(today to day))
+        val row = activity(9, Sport.SWIM, "Swim")
+        assertEquals(plan, autoMatch(plan, listOf(row), today to today, today))
+        val future = Session(today.plusDays(1), Sport.WALK, 30)
+        for (session in listOf(day.copy(mode = SessionMode.OPTIONAL), day.copy(mode = SessionMode.CONDITIONAL),
+            Session(today, Sport.REST, 0), day.copy(status = Status.SKIPPED))) {
+            val current = plan.copy(sessions = listOf(session, future).associateBy { it.date })
+            val result = adapt(current, Signals(), now, 45, Venue.ANY, conditions)
+            assertEquals(Sport.REST, result.advice.primary.sport)
+            assertEquals(DailyState.OPEN, result.state)
+        }
+    }
+
     @Test fun recognizesWinterAAndHistoricalHiitAndKeepsAliases() {
         val winter = activity(1, null, "bAIr 2.0 Winter A")
         val hiit = activity(2, null, "Old HIIT")
