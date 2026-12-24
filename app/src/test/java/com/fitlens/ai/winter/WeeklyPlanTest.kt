@@ -138,6 +138,17 @@ class WeeklyPlanTest {
         for (protected in listOf(past, linked, completed, skipped)) assertEquals(protected, applied.sessions[protected.date])
     }
 
+    @Test fun previewSkipsInvalidDayWithoutInventingRest() {
+        val json = writeWeek(week)
+        json.getJSONArray("days").getJSONObject(1).put("sport", "INVALID")
+        val incoming = parseWeek(json.toString(), Settings(), allowPartial = true)
+        assertTrue(incoming.invalid.keys.single().contains(monday.plusDays(1).toString()))
+        val plan = WinterPlan()
+        val saved = confirmWeek(plan, reviewWeek(plan, incoming, monday), monday, emptySet())
+        assertEquals(6, saved.sessions.size)
+        assertNull(saved.sessions[monday.plusDays(1)])
+    }
+
     @Test fun importImmediatelyLinksAnAlreadyCachedSameDayPoolSwimExactlyOnce() {
         val cached = GarminActivity(activityId = 741, name = "Pool swim", activityTypeKey = "lap_swimming",
             startTimeLocal = "${monday} 10:00:00", durationSeconds = 46.0 * 60, distanceMeters = 1500.0,

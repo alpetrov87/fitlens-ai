@@ -209,14 +209,21 @@ internal fun ActivityPanel(plan: WinterPlan, activity: RecordedActivity, save: (
         var pleasure by remember(old) { mutableStateOf(old?.enjoyment) }
         var discomfort by remember(old) { mutableStateOf(old?.discomfort ?: false) }
         var notes by remember(old) { mutableStateOf(old?.notes.orEmpty()) }
+        var comparison by remember(old) { mutableStateOf(old?.comparison.orEmpty()) }
+        var changes by remember(old) { mutableStateOf(old?.changes.orEmpty()) }
+        val linked = plan.sessions.values.firstOrNull { it.activityId == activity.id }
         val scales = listOf(null) + (0..10).toList()
         Choice(rpe, (1..10).toList(), "RPE", { it.toString() }) { rpe = it }
         Choice(fatigue, scales, label("Fatigue", "Умора"), { it?.toString() ?: unknown }) { fatigue = it }
         Choice(soreness, scales, label("Muscle strain", "Мускулно натоварване"), { it?.toString() ?: unknown }) { soreness = it }
         Choice(pleasure, scales, label("Enjoyment", "Удоволствие"), { it?.toString() ?: unknown }) { pleasure = it }
         Toggle(label("Discomfort", "Дискомфорт"), discomfort) { discomfort = it }
+        Field(comparison, label("Compared with the previous same workout", "Спрямо предишната същата тренировка")) { comparison = it.take(200) }
+        Field(changes, label("Exercise, tempo or rest changes", "Промени в упражнения, темпо или почивки")) { changes = it.take(300) }
         Field(notes, label("Notes", "Бележки")) { notes = it.take(400) }
-        Button(onClick = { save { it.copy(feedback = it.feedback + (activity.id to Feedback(rpe, fatigue, soreness, pleasure, discomfort, notes))) } }) {
+        Button(onClick = { save { it.copy(feedback = it.feedback + (activity.id to Feedback(rpe, fatigue, soreness, pleasure, discomfort, notes,
+            comparison, changes, old?.templateId ?: linked?.workoutId ?: initial.templateId,
+            old?.version ?: linked?.workoutVersion ?: topics.firstOrNull { it.id == initial.templateId }?.version))) } }) {
             Text(label("Save feedback", "Запази обратната връзка"))
         }
     }

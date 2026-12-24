@@ -21,8 +21,10 @@ internal fun writeAdaptive(data: AdaptiveData): JSONObject {
         .put("aliases", JSONObject(data.aliases.mapValues {
             JSONObject().put("category", it.value.category.name).put("templateId", it.value.templateId)
         }))
+        .put("baseline", data.baseline?.toString())
         .put("measurements", JSONArray(data.measurements.map {
             JSONObject().put("at", it.at.toString()).put("weight", it.weight).put("waist", it.waist)
+                .put("standardized", it.standardized).put("source", it.source)
                 .put("navel", it.navel).put("height", it.height).put("conditions", it.conditions).put("notes", it.notes)
         }))
         .put("target", JSONObject().put("weight", data.bodyTarget.weight).put("waist", data.bodyTarget.waist)
@@ -30,6 +32,8 @@ internal fun writeAdaptive(data: AdaptiveData): JSONObject {
         .put("feedback", JSONObject(data.feedback.mapKeys { it.key.toString() }.mapValues {
             val f = it.value
             JSONObject().put("rpe", f.rpe).put("fatigue", f.fatigue).put("soreness", f.soreness)
+                .put("comparison", f.comparison).put("changes", f.changes)
+                .put("templateId", f.templateId).put("version", f.version)
                 .put("enjoyment", f.enjoyment).put("discomfort", f.discomfort).put("notes", f.notes)
         }))
         .put("confirmedDiary", JSONArray(data.confirmedDiary.map(LocalDate::toString)))
@@ -52,15 +56,18 @@ internal fun readAdaptive(json: JSONObject?): AdaptiveData {
             val item = v as JSONObject
             key to ActivityLabel(Category.valueOf(item.getString("category")), item.optString("templateId").ifBlank { null })
         },
+        baseline = json.optString("baseline").ifBlank { null }?.let(LocalDateTime::parse),
         measurements = json.optJSONArray("measurements")?.objects {
             Measurement(LocalDateTime.parse(it.getString("at")), it.number("weight"), it.number("waist"),
-                it.number("navel"), it.number("height"), it.optString("conditions"), it.optString("notes"))
+                it.number("navel"), it.number("height"), it.optString("conditions"), it.optString("notes"),
+                it.optBoolean("standardized"), it.optString("source"))
         }.orEmpty(),
         bodyTarget = BodyTarget(t.number("weight"), t.number("waist"), t.optString("until").ifBlank { null }?.let(LocalDate::parse)),
         feedback = json.optJSONObject("feedback").entries { key, v ->
             val f = v as JSONObject
             key.toLong() to Feedback(f.getInt("rpe"), f.number("fatigue")?.toInt(), f.number("soreness")?.toInt(),
-                f.number("enjoyment")?.toInt(), f.optBoolean("discomfort"), f.optString("notes"))
+                f.number("enjoyment")?.toInt(), f.optBoolean("discomfort"), f.optString("notes"),
+                f.optString("comparison"), f.optString("changes"), f.optString("templateId").ifBlank { null }, f.number("version")?.toInt())
         },
         confirmedDiary = json.optJSONArray("confirmedDiary").strings().map(LocalDate::parse).toSet(),
         archived = json.optJSONArray("archived").strings().toSet(),

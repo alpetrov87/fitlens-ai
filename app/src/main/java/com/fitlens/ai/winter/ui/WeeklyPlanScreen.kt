@@ -76,7 +76,7 @@ internal fun WeeklyPlanScreen(
     suspend fun parse(text: String) {
         val review = withContext(Dispatchers.IO) {
             val current = store.load()
-            reviewWeek(current, parseWeek(text, current.settings), LocalDate.now())
+            reviewWeek(current, parseWeek(text, current.settings, allowPartial = true), LocalDate.now())
         }
         preview = review
         replace = emptySet()
@@ -183,6 +183,9 @@ internal fun WeeklyPlanScreen(
             Text("${review.import.info.title} · ${review.import.info.timezone}", style = MaterialTheme.typography.titleMedium)
             if (review.existingInfo != null && review.existingInfo != review.import.info) {
                 Text(label("Previous week details", "Предишни данни за седмицата") + " · ${review.existingInfo.title} · ${review.existingInfo.timezone}")
+            }
+            review.import.invalid.forEach { (field, problem) ->
+                Text(label("Skipped", "Пропуснато") + " · $field · " + validationMessage(problem), color = MaterialTheme.colorScheme.error)
             }
             val eligible = review.eligibleDates
             val counts = review.counts(replace)

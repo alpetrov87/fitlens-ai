@@ -245,7 +245,7 @@ internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time:
 
 internal fun measurementHistory(plan: WinterPlan): List<Measurement> =
     (plan.bodyLogs.mapNotNull { (date, log) -> log.weight?.let { Measurement(date.atStartOfDay(), it, null, null, null) } } +
-        plan.adaptive.measurements).distinctBy(Measurement::at).sortedBy(Measurement::at)
+        plan.adaptive.measurements).distinct().sortedBy(Measurement::at)
 
 internal fun weightAverage(history: List<Measurement>, day: LocalDate): Double? =
     history.filter { it.at.toLocalDate() in day.minusDays(6)..day && it.weight != null }
@@ -270,3 +270,17 @@ internal fun foodSummary(signals: Signals, confirmed: Set<LocalDate>, today: Loc
 }
 
 internal fun displayNumber(value: Double?): String = value?.let { ((it * 10).roundToInt() / 10.0).toString() } ?: "Unknown"
+
+internal data class BodySeries(val latest: Double?, val comparable: Double?, val baseline: Double?,
+    val average: Double?, val samples: Int) {
+    val change get() = baseline?.let { latest?.minus(it) }
+}
+
+internal fun WinterPlan.bodySeries(today: LocalDate, field: (Measurement) -> Double?): BodySeries {
+    val rows = measurementHistory(this).filter { it.at.toLocalDate() <= today && field(it) != null }
+    val recent = rows.filter { it.at.toLocalDate() >= today.minusDays(6) }
+    val means = recent.groupBy { it.at.toLocalDate() }.values.map { it.mapNotNull(field).average() }
+    val baseline = if (adaptive.baseline == null) rows.firstOrNull() else rows.find { it.at == adaptive.baseline }
+    return BodySeries(rows.lastOrNull()?.let(field), rows.lastOrNull { it.standardized }?.let(field),
+        baseline?.let(field), means.takeIf { it.isNotEmpty() }?.average(), recent.size)
+}

@@ -22,10 +22,12 @@ internal data class WeekInfo(val title: String, val timezone: String) {
         require(timezone in ZoneId.getAvailableZoneIds())
     }
 }
-internal data class WeeklyImport(val monday: LocalDate, val info: WeekInfo, val days: List<Session>) {
+internal data class WeeklyImport(val monday: LocalDate, val info: WeekInfo, val days: List<Session>,
+    val invalid: Map<String, String> = emptyMap()) {
     init {
         require(monday.dayOfWeek == DayOfWeek.MONDAY)
-        require(days.map(Session::date).sorted() == (0L..6L).map(monday::plusDays))
+        require(days.isNotEmpty() && days.size + invalid.size == 7)
+        require(days.all { it.date in monday..monday.plusDays(6) } && days.distinctBy(Session::date).size == days.size)
     }
 }
 internal fun LocalDate.monday(): LocalDate = with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

@@ -23,11 +23,13 @@ internal fun BellyScreen(plan: WinterPlan, signals: Signals, now: ZonedDateTime,
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     val history = measurementHistory(plan)
     val today = now.toLocalDate()
-    val weight = history.lastOrNull { it.weight != null }?.weight
-    val waist = history.lastOrNull { it.waist != null }?.waist
+    val weights = plan.bodySeries(today, Measurement::weight)
+    val waists = plan.bodySeries(today, Measurement::waist)
+    val weight = weights.latest
+    val waist = waists.latest
     val height = history.lastOrNull { it.height != null }?.height
-    val weightChange = history.firstNotNullOfOrNull { it.weight }?.let { baseline -> weight?.minus(baseline) }
-    val waistChange = history.firstNotNullOfOrNull { it.waist }?.let { baseline -> waist?.minus(baseline) }
+    val weightChange = weights.change
+    val waistChange = waists.change
     CardGrid(listOf(
         { modifier -> MetricCard(label("Weight", "Тегло"), metric(weight, "kg"), label("From baseline", "От началото") + " · " + metric(weightChange, "kg"), modifier) },
         { modifier -> MetricCard(label("Waist", "Талия"), metric(waist, "cm"), label("From baseline", "От началото") + " · " + metric(waistChange, "cm"), modifier) },
@@ -36,7 +38,12 @@ internal fun BellyScreen(plan: WinterPlan, signals: Signals, now: ZonedDateTime,
     val recent = history.takeLast(28)
     if (history.isEmpty()) EmptyState(label("Add a measurement to start tracking changes.", "Добави измерване, за да проследиш промените."))
     else {
-        MetricCard(label("7-day average", "Средно за 7 дни"), metric(weightAverage(history, today), "kg"), modifier = Modifier.fillMaxWidth())
+        Text(label("Baseline", "Начална стойност") + " · " + (plan.adaptive.baseline?.toString() ?: label("First entries", "Първи записи")))
+        Text(label("Latest standardized", "Последно стандартно измерване") + " · " +
+            metric(weights.comparable, "kg") + " / " + metric(waists.comparable, "cm"))
+        MetricCard(label("7-day average", "Средно за 7 дни"),
+            metric(weights.average, "kg") + " (n=${weights.samples}) · " + metric(waists.average, "cm") + " (n=${waists.samples})",
+            modifier = Modifier.fillMaxWidth())
         BodyTrend(label("Weight trend", "Тегло във времето"), recent.filter { it.weight != null }.map { it.at to it.weight!! }, "kg")
         BodyTrend(label("Waist trend", "Талия във времето"), recent.filter { it.waist != null }.map { it.at to it.waist!! }, "cm")
         Text("BMI · " + metric(height?.let { h -> weight?.div(h * h / 10000) }) + "  •  WHtR · " +
@@ -44,9 +51,13 @@ internal fun BellyScreen(plan: WinterPlan, signals: Signals, now: ZonedDateTime,
             style = MaterialTheme.typography.bodySmall)
         history.lastOrNull { it.navel != null }?.let { Text(label("Navel", "На нивото на пъпа") + " · " + metric(it.navel, "cm")) }
         TextButton(onClick = { historyOpen = !historyOpen }) { Text(label("Measurement history", "История на измерванията")) }
-        if (historyOpen) history.asReversed().filter { it.weight != null || it.waist != null || it.navel != null }.take(30).forEach {
+        if (historyOpen) history.asReversed().filter { it.weight != null || it.waist != null || it.navel != null }.forEach { entry ->
+            val it = entry
+            TextButton(onClick = { save { data -> data.copy(baseline = entry.at) } }) {
+                Text(label("Set baseline", "Избери начало") + " · ${entry.at}")
+            }
             ListItem(headlineContent = { Text(it.at.toString().replace('T', ' ')) },
-                supportingContent = { Text(listOf(metric(it.weight, "kg"), metric(it.waist, "cm"), it.conditions, it.notes)
+                supportingContent = { Text(listOf(metric(it.weight, "kg"), metric(it.waist, "cm"), it.conditions, it.source, it.notes)
                     .filter(String::isNotBlank).joinToString(" · ")) })
         }
     }
@@ -113,6 +124,8 @@ internal fun MeasurementSheet(now: LocalDateTime, save: (Measurement) -> Unit) {
     var weight by rememberSaveable { mutableStateOf("") }
     var waist by rememberSaveable { mutableStateOf("") }
     var navel by rememberSaveable { mutableStateOf("") }
+    var standardized by rememberSaveable { mutableStateOf(false) }
+    var source by rememberSaveable { mutableStateOf("") }
     var conditions by rememberSaveable { mutableStateOf("") }
     var notes by rememberSaveable { mutableStateOf("") }
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -126,6 +139,8 @@ internal fun MeasurementSheet(now: LocalDateTime, save: (Measurement) -> Unit) {
         if (advanced) {
             Field(navel, label("Navel circumference (cm)", "Обиколка при пъпа (cm)")) { navel = it.take(8) }
             Field(timestamp, label("Date and time (YYYY-MM-DDTHH:MM)", "Дата и час (ГГГГ-ММ-ДДTЧЧ:ММ)")) { timestamp = it.take(30) }
+            Toggle(label("Morning, fasting, after toilet", "Сутрин, на гладно, след тоалетна"), standardized) { standardized = it }
+            Field(source, label("Source", "Източник")) { source = it.take(80) }
             Field(conditions, label("Measurement conditions", "Условия на измерване")) { conditions = it.take(200) }
             Field(notes, label("Notes", "Бележки")) { notes = it.take(400) }
         }
@@ -135,7 +150,7 @@ internal fun MeasurementSheet(now: LocalDateTime, save: (Measurement) -> Unit) {
             val value = runCatching {
                 val at = LocalDateTime.parse(timestamp)
                 require(!at.isAfter(LocalDateTime.now()))
-                Measurement(at, weight.asNumber(), waist.asNumber(), navel.asNumber(), null, conditions.trim(), notes.trim())
+                Measurement(at, weight.asNumber(), waist.asNumber(), navel.asNumber(), null, conditions.trim(), notes.trim(), standardized, source.trim())
             }.getOrNull()
             error = value == null
             value?.let(save)

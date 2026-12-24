@@ -61,6 +61,16 @@ internal fun SessionEditor(
                     (it.intensity?.let { intensity -> " · " + intensityName(intensity) } ?: ""))
             }
             session.followUp?.let { Text(label("Follow-up", "Допълнение") + " · " + sportName(it) + " · ${session.followUpMinutes} " + label("min", "мин")) }
+            if (session.followUp != null && session.status != Status.SKIPPED) {
+                val id = session.followUpId
+                if (id != null) TextButton(onClick = { save(null) { it.setSecondLink(session, null, activities) } }) {
+                    Text("Garmin #$id · " + label("Unlink", "Премахни връзката"))
+                } else matchCandidates(plan, session, activities).filter { compatibleSport(it.sport, session.followUp) }.forEach { row ->
+                    TextButton(onClick = { save(null) { it.setSecondLink(session, row.id, activities) } }) {
+                        Text(label("Link second session", "Свържи втората сесия") + " · ${row.name} #${row.id}")
+                    }
+                }
+            }
             session.replaces?.let { Text(label("Replaces", "Заменя") + " · " + sportName(it)) }
             val assigned = plan.assignedTemplate(session)
             assigned?.let {
@@ -84,6 +94,9 @@ internal fun SessionEditor(
                 )
                 Text(actual.name.ifBlank { actual.sport?.let { sportName(it) } ?: "Garmin" })
                 if (metrics.isNotEmpty()) Text(metrics.joinToString(" · "))
+                var feedback by remember(actual.id) { mutableStateOf(false) }
+                TextButton(onClick = { feedback = !feedback }) { Text(label("Feedback", "Обратна връзка")) }
+                if (feedback) ActivityPanel(plan, actual) { change -> save(null) { it.copy(adaptive = change(it.adaptive)) } }
             } else if (session.activityId != null) {
                 Text(label("Linked Garmin activity is absent from the current import.", "Свързаната Garmin активност липсва от текущия импорт."))
             }
@@ -126,7 +139,7 @@ internal fun SessionEditor(
                         confirmation = action
                     } else action()
                 }
-                if (original != null && original.activityId == null && original.status != Status.COMPLETED) {
+                if (original != null && original.activityId == null && original.followUpId == null && original.status != Status.COMPLETED) {
                     val message = label("Delete this saved session?", "Да се изтрие записаната сесия?")
                     TextButton(onClick = { confirmationText = message; blocked = false; confirmation = { save(null) { it.deleteSession(original) }; editing = false } }) {
                         Text(label("Delete", "Изтрий"))
@@ -221,6 +234,8 @@ private fun SessionFields(plan: WinterPlan, session: Session, save: (Session) ->
     var fields by remember(session) { mutableStateOf(WorkoutFields(session.sport, session.title, session.duration, session.intensity)) }
     var notes by remember(session) { mutableStateOf(session.notes) }
     var status by remember(session) { mutableStateOf(session.status) }
+    var second by remember(session) { mutableStateOf(session.followUp) }
+    var extraMinutes by remember(session) { mutableStateOf(session.followUpMinutes.toString()) }
     var mode by remember(session) { mutableStateOf(session.mode) }
     var alternative by remember(session) { mutableStateOf(session.alternative?.let { WorkoutFields(it.sport, it.title, it.duration, it.intensity) }) }
     var replaces by remember(session) { mutableStateOf(session.replaces) }
@@ -241,7 +256,12 @@ private fun SessionFields(plan: WinterPlan, session: Session, save: (Session) ->
     Choice(mode, SessionMode.entries, label("Mode", "Режим"), {
         if (it == SessionMode.PLANNED) label("Planned", "Планирана") else if (it == SessionMode.OPTIONAL) label("Optional", "По избор") else label("Conditional", "Условна")
     }) { mode = it }
-    if (session.activityId == null) Choice(status, Status.entries, label("Status", "Статус"), {
+    if (session.followUpId == null && fields.sport != Sport.REST) {
+        Choice(second, listOf(null) + Sport.entries.filter { it != Sport.REST }, label("Second session", "Втора сесия"),
+            { it?.let { sportName(it) } ?: "—" }) { second = it }
+        if (second != null) Field(extraMinutes, label("Minutes", "Минути")) { extraMinutes = it.take(3) }
+    }
+    if (session.activityId == null && session.followUpId == null) Choice(status, Status.entries, label("Status", "Статус"), {
         if (it == Status.COMPLETED) label("Completed manually", "Изпълнена ръчно") else statusName(it)
     }) { status = it }
     session.templateHint?.let { Text(label("Template hint", "Предложен шаблон") + " · $it") }
@@ -287,8 +307,9 @@ private fun SessionFields(plan: WinterPlan, session: Session, save: (Session) ->
             templateHint = session.templateHint.takeUnless { changedSport },
             workoutId = template?.id ?: session.workoutId.takeUnless { clearTemplate },
             workoutVersion = template?.version ?: session.workoutVersion.takeUnless { clearTemplate },
-            followUp = session.followUp.takeUnless { changedSport }, followUpMinutes = if (changedSport) 0 else session.followUpMinutes,
+            followUp = second, followUpMinutes = if (second == null) 0 else extraMinutes.toInt(),
             timezone = session.timezone ?: plan.weeks[parsed.monday()]?.timezone)
+        require(second == null || fields.sport != Sport.REST && updated.secondSession().withinHomeLimit(plan.settings))
         require(updated.withinHomeLimit(plan.settings))
         require(template == null || template == assigned || plan.templateCompatible(requireNotNull(template), updated))
         updated

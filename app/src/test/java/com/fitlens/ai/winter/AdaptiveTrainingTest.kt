@@ -39,6 +39,17 @@ class AdaptiveTrainingTest {
         assertEquals(Intensity.EASY, option.intensity)
     }
 
+    @Test fun measurementAndFeedbackRoundTrip() {
+        val base = Measurement(now.minusDays(1).toLocalDateTime(), 70.0, null, null, null, standardized = true, source = "scale")
+        val later = base.copy(at = now.toLocalDateTime(), weight = 72.0, standardized = false)
+        val feedback = Feedback(5, 3, null, 8, false, "ok", "easier", "longer rests", WINTER_A, 1)
+        val plan = WinterPlan(adaptive = AdaptiveData(measurements = listOf(base, later), baseline = base.at,
+            feedback = mapOf(12L to feedback)))
+        assertEquals(plan, readPlan(writePlan(plan).toString()))
+        assertEquals(BodySeries(72.0, 70.0, 70.0, 71.0, 2), plan.bodySeries(today, Measurement::weight))
+        assertNull(plan.bodySeries(today, Measurement::waist).average)
+    }
+
     @Test fun recognizesWinterAAndHistoricalHiitAndKeepsAliases() {
         val winter = activity(1, null, "bAIr 2.0 Winter A")
         val hiit = activity(2, null, "Old HIIT")

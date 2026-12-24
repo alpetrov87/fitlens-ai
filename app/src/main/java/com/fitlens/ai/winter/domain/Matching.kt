@@ -166,3 +166,10 @@ internal fun normalizeSport(raw: String, exact: Boolean = false): Sport? {
         else -> null
     }
 }
+
+internal fun WinterPlan.setSecondLink(day: Session, id: Long?, rows: List<RecordedActivity>): WinterPlan {
+    require(sessions[day.date] == day && day.followUp != null)
+    require(id == null || matchCandidates(this, day, rows).any { it.id == id && compatibleSport(it.sport, day.followUp) })
+    val ignored = if (id == null) day.ignoredActivityIds + requireNotNull(day.followUpId) else day.ignoredActivityIds - id
+    return copy(sessions = sessions + (day.date to day.copy(followUpId = id, ignoredActivityIds = ignored)))
+}

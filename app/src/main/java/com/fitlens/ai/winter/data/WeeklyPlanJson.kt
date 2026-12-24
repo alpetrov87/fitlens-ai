@@ -10,7 +10,7 @@ import java.time.ZoneId
 internal const val WEEK_JSON_LIMIT = 128 * 1024
 internal class WeeklyPlanError(val field: String, val problem: String) : IllegalArgumentException("$field: $problem")
 
-internal fun parseWeek(text: String, settings: Settings): WeeklyImport {
+internal fun parseWeek(text: String, settings: Settings, allowPartial: Boolean = false): WeeklyImport {
     if (text.length > WEEK_JSON_LIMIT || text.toByteArray().size > WEEK_JSON_LIMIT) fail("JSON", "Too large")
     checkJsonSyntax(text)
     val root = JSONObject(text)
@@ -25,34 +25,42 @@ internal fun parseWeek(text: String, settings: Settings): WeeklyImport {
     val array = root.optJSONArray("days") ?: fail("days", "Expected array")
     if (array.length() != 7) fail("days", "Expected seven dates")
     val dates = mutableSetOf<LocalDate>()
-    val days = (0 until array.length()).map { index ->
+    val invalid = mutableMapOf<String, String>()
+    val days = (0 until array.length()).mapNotNull { index ->
         val row = array.optJSONObject(index) ?: fail("days[$index]", "Expected object")
         val prefix = "days[$index]"
-        row.keysAt(prefix, "date", "sport", "title", "duration", "intensity", "mode", "notes", "templateHint", "alternative")
         val date = row.dateAt("date", "$prefix.date")
         val path = "$prefix ($date)"
         if (date !in monday..monday.plusDays(6) || !dates.add(date)) fail("$path.date", "Outside week or duplicate")
-        val sport = normalizeSport(row.optString("sport"), exact = true) ?: fail("$path.sport", "Required")
-        val duration = row.durationAt(sport, "$path.duration")
-        val mode = row.enumAt<SessionMode>("mode", "$path.mode") ?: fail("$path.mode", "Required")
-        val alternative = if (row.has("alternative")) {
-            val item = row.optJSONObject("alternative") ?: fail("$path.alternative", "Expected object")
-            item.keysAt("$path.alternative", "sport", "title", "duration", "intensity")
-            val other = normalizeSport(item.optString("sport"), exact = true) ?: fail("$path.alternative.sport", "Required")
-            Alternative(other, item.textAt("title", "$path.alternative.title", 120), item.durationAt(other, "$path.alternative.duration"),
-                item.enumAt<Intensity>("intensity", "$path.alternative.intensity"))
-        } else null
-        Session(date, sport, duration?.min, row.enumAt<Intensity>("intensity", "$path.intensity"),
-            maximumMinutes = duration?.max?.takeIf { it != duration.min },
-            title = row.textAt("title", "$path.title", 120),
-            notes = if (row.has("notes")) row.textAt("notes", "$path.notes", 500, optional = true) else "",
-            mode = mode, alternative = alternative,
-            templateHint = if (row.has("templateHint")) row.textAt("templateHint", "$path.templateHint", 120) else null,
-            source = SessionSource.IMPORTED, timezone = zone).also {
-                if (!it.withinHomeLimit(settings)) fail("$path.duration", "Exceeds home workout limit")
-            }
+        try {
+            row.keysAt(path, "date", "sport", "title", "duration", "intensity", "mode", "notes", "templateHint", "alternative")
+            val sport = normalizeSport(row.optString("sport"), exact = true) ?: fail("$path.sport", "Required")
+            val duration = row.durationAt(sport, "$path.duration")
+            val mode = row.enumAt<SessionMode>("mode", "$path.mode") ?: fail("$path.mode", "Required")
+            val alternative = if (row.has("alternative")) {
+                val item = row.optJSONObject("alternative") ?: fail("$path.alternative", "Expected object")
+                item.keysAt("$path.alternative", "sport", "title", "duration", "intensity")
+                val other = normalizeSport(item.optString("sport"), exact = true) ?: fail("$path.alternative.sport", "Required")
+                Alternative(other, item.textAt("title", "$path.alternative.title", 120), item.durationAt(other, "$path.alternative.duration"),
+                    item.enumAt<Intensity>("intensity", "$path.alternative.intensity"))
+            } else null
+            Session(date, sport, duration?.min, row.enumAt<Intensity>("intensity", "$path.intensity"),
+                maximumMinutes = duration?.max?.takeIf { it != duration.min },
+                title = row.textAt("title", "$path.title", 120),
+                notes = if (row.has("notes")) row.textAt("notes", "$path.notes", 500, optional = true) else "",
+                mode = mode, alternative = alternative,
+                templateHint = if (row.has("templateHint")) row.textAt("templateHint", "$path.templateHint", 120) else null,
+                source = SessionSource.IMPORTED, timezone = zone).also {
+                    if (!it.withinHomeLimit(settings)) fail("$path.duration", "Exceeds home workout limit")
+                }
+        } catch (error: WeeklyPlanError) {
+            if (!allowPartial) throw error
+            invalid[error.field] = error.problem
+            null
+        }
     }
-    return WeeklyImport(monday, WeekInfo(title, zone), days.sortedBy(Session::date))
+    if (days.isEmpty()) fail(invalid.keys.first(), invalid.values.first())
+    return WeeklyImport(monday, WeekInfo(title, zone), days.sortedBy(Session::date), invalid)
 }
 
 internal fun writeWeek(week: WeeklyImport): JSONObject = JSONObject().put("schema", "bair.weekly-plan")

@@ -41,6 +41,7 @@ internal data class ActivityLabel(val category: Category, val templateId: String
 internal data class Measurement(
     val at: LocalDateTime, val weight: Double?, val waist: Double?, val navel: Double?, val height: Double?,
     val conditions: String = "", val notes: String = "",
+    val standardized: Boolean = false, val source: String = "",
 ) {
     init {
         require(listOf(weight, waist, navel, height).any { it != null })
@@ -54,7 +55,8 @@ internal data class BodyTarget(val weight: Double? = null, val waist: Double? = 
     init { require((weight == null || weight in 20.0..500.0) && (waist == null || waist in 30.0..300.0)) }
 }
 internal data class Feedback(val rpe: Int, val fatigue: Int?, val soreness: Int?, val enjoyment: Int?,
-    val discomfort: Boolean, val notes: String) {
+    val discomfort: Boolean, val notes: String,
+    val comparison: String = "", val changes: String = "", val templateId: String? = null, val version: Int? = null) {
     init { require(rpe in 1..10 && listOf(fatigue, soreness, enjoyment).all { it == null || it in 0..10 }) }
 }
 internal data class AdaptiveData(
@@ -65,6 +67,7 @@ internal data class AdaptiveData(
     val feedback: Map<Long, Feedback> = emptyMap(),
     val confirmedDiary: Set<LocalDate> = emptySet(),
     val archived: Set<String> = emptySet(),
+    val baseline: LocalDateTime? = null,
 )
 
 internal fun aliasKey(value: String): String = value.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
