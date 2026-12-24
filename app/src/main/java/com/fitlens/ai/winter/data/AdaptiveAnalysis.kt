@@ -55,7 +55,7 @@ internal fun assessRecovery(plan: WinterPlan, signals: Signals, now: ZonedDateTi
         else -> Readiness.UNKNOWN
     }
     val quality = when {
-        signals.lastSync?.let { Duration.between(it, now.toInstant()).toHours() > 36 } == true -> Quality.STALE
+        listOfNotNull(signals.lastSync, signals.recoveryWritten).any { it > now.toInstant() || Duration.between(it, now.toInstant()).toHours() > 36 } -> Quality.STALE
         current == null && reasons.isEmpty() -> Quality.MISSING
         !essential -> Quality.PARTIAL
         else -> Quality.KNOWN
@@ -104,7 +104,7 @@ internal fun muscleCoverage(plan: WinterPlan, rows: List<RecordedActivity>): Cov
     val primary = mutableMapOf<Muscle, Int>()
     val secondary = mutableMapOf<Muscle, Int>()
     val templates = (plan.workouts + listOf(winterA())).groupBy(Workout::id)
-    val exercises = templates.values.map { versions -> versions.maxBy(Workout::version) }
+    val exercises = templates.values.flatten()
         .flatMap { it.blocks.flatMap(Block::steps) }.groupBy { aliasKey(it.garminName.ifBlank { it.name }) }
     var actual = 0
     var estimated = 0
@@ -113,11 +113,7 @@ internal fun muscleCoverage(plan: WinterPlan, rows: List<RecordedActivity>): Cov
         val knownExercises = row.exerciseNames.mapNotNull { name ->
             exercises[aliasKey(name)]?.distinctBy { it.primary to it.secondary }?.singleOrNull()
         }.filter { it.primary.isNotEmpty() || it.secondary.isNotEmpty() }
-        val templateId = classify(row, plan).templateId
-        val version = plan.sessions.values.firstOrNull { it.activityId == row.id }?.workoutVersion
-        val template = templates[templateId]?.let { options ->
-            if (version == null) options.maxByOrNull(Workout::version) else options.firstOrNull { it.version == version }
-        }
+        val template = plan.executionTemplate(row)
         val steps = knownExercises.ifEmpty { template?.blocks?.flatMap(Block::steps).orEmpty() }
             .filter { it.primary.isNotEmpty() || it.secondary.isNotEmpty() }
         when {
@@ -158,7 +154,7 @@ internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time:
             DailyState.DAILY_PLAN_COMPLETED, signals.activities.distinctBy { it.id }.filter { it.id in ids },
             plan.execution().filter { it.date > today && it.required && !it.done && it.status != Status.SKIPPED }.minByOrNull { it.date })
     }
-    if (saved.isNotEmpty() && pending == null)
+    if (saved.isNotEmpty() && pending == null || profile.temporary.isNotBlank())
         return AdaptiveAdvice(Advice(rest, emptyList(), setOf(Reason.SCHEDULE), Confidence.HIGH), readiness, emptySet(), null)
     if (venue == Venue.REST || limit < 5) {
         return AdaptiveAdvice(Advice(rest, emptyList(), emptySet(), Confidence.LOW), readiness, reasons + AdaptiveReason.AVAILABILITY, null)
@@ -229,7 +225,7 @@ internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time:
             .filter { w -> w.id !in plan.adaptive.archived && (w.kind != WorkoutKind.BAIR_2_B || !w.trial) &&
                 w.valid(plan.settings) && w.seconds() <= advice.primary.minutes * 60 &&
                 w.blocks.flatMap(Block::steps).none { step -> exclusions.any { aliasKey(step.name).contains(it) } } }
-            .sortedWith(compareBy<Workout> { it.id == lastTemplate }.thenBy {
+            .sortedWith(compareByDescending<Workout> { it.id == pending?.workoutId && it.version == pending?.workoutVersion }.thenBy { it.id == lastTemplate }.thenBy {
                 it.blocks.flatMap(Block::steps).flatMap(Step::primary).distinct().sumOf { m -> coverage.primary[m] ?: 0 }
             }).firstOrNull()
     } else null

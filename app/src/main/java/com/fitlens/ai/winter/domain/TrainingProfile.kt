@@ -37,7 +37,7 @@ internal data class TrainingProfile(
         require(weeklyTargets.values.all { it in 0..7 })
     }
 }
-internal data class ActivityLabel(val category: Category, val templateId: String? = null)
+internal data class ActivityLabel(val category: Category, val templateId: String? = null, val version: Int? = null)
 internal data class Measurement(
     val at: LocalDateTime, val weight: Double?, val waist: Double?, val navel: Double?, val height: Double?,
     val conditions: String = "", val notes: String = "",
@@ -79,12 +79,12 @@ internal fun classify(activity: RecordedActivity, plan: WinterPlan): ActivityLab
     val name = aliasKey(activity.workoutName.orEmpty().ifBlank { activity.name })
     val type = aliasKey(activity.type)
     plan.adaptive.aliases["activity:${activity.id}"]?.let { return it }
+    plan.sessions.values.firstOrNull { it.activityId == activity.id && it.workoutId != null }?.let {
+        val template = plan.assignedTemplate(it)
+        return ActivityLabel(if (template?.kind == WorkoutKind.HIIT) Category.HIIT else Category.STRENGTH, it.workoutId, it.workoutVersion)
+    }
     activity.workoutId?.let { plan.adaptive.aliases["workout:$it"]?.let { found -> return found } }
     plan.adaptive.aliases["name:$name"]?.let { return it }
-    plan.sessions.values.firstOrNull { it.activityId == activity.id && it.workoutId != null }?.let {
-        val template = plan.workouts.firstOrNull { w -> w.id == it.workoutId && w.version == it.workoutVersion }
-        return ActivityLabel(if (template?.kind == WorkoutKind.HIIT) Category.HIIT else Category.STRENGTH, it.workoutId)
-    }
     if (name.isNotBlank()) {
         val matches = plan.workouts.filter { aliasKey(it.name) == name }.distinctBy(Workout::id)
         matches.singleOrNull()?.let { return ActivityLabel(if (it.kind == WorkoutKind.HIIT) Category.HIIT else Category.STRENGTH, it.id) }
@@ -127,4 +127,14 @@ internal fun winterA(): Workout {
     return Workout(id = WINTER_A, name = "bAIr 2.0 Winter A", kind = WorkoutKind.BAIR_2_A,
         blocks = listOf(warm, Block(2, circuit + Step("Rest / Почивка", StepKind.REST, 30)), Block(steps = circuit),
             Block(steps = listOf(Step("Easy walk / Спокойно ходене", StepKind.COOLDOWN, 30)))), targetRpe = 6, trial = true)
+}
+
+// An unversioned name cannot identify a revision once more than one exists.
+internal fun WinterPlan.executionTemplate(row: RecordedActivity): Workout? {
+    val label = classify(row, this)
+    val feedback = adaptive.feedback[row.id]
+    val id = label.templateId ?: feedback?.templateId ?: return null
+    val version = label.version ?: feedback?.takeIf { it.templateId == id }?.version
+    val candidates = (workouts + winterA()).filter { it.id == id }.distinctBy { it.version }
+    return candidates.singleOrNull { version == null || it.version == version }
 }

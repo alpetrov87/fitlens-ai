@@ -149,6 +149,9 @@ internal fun WeeklyPlanScreen(
             DatePicker(picker)
         }
     }
+    val due = plan.execution().filter { it.required && it.date in monday..monday.plusDays(6) && it.date <= today }
+    if (due.isNotEmpty()) Text(label("Required sessions completed", "Изпълнени задължителни сесии") +
+        " · ${due.count { it.done }}/${due.size}")
     val sportTitles = Sport.entries.associateWith { sportName(it) }
     fun payload() = writeWeek(exportWeek(plan, monday, weekTitle, sportTitles::getValue, ZoneId.systemDefault())).toString(2)
     OutlinedButton(onClick = { importOpen = !importOpen }, enabled = !busy) {

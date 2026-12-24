@@ -91,6 +91,7 @@ internal fun WorkoutBuilder(plan: WinterPlan, activities: List<RecordedActivity>
         Field(transfer, label("Workout JSON", "JSON на тренировка")) { transfer = it.take(100_000) }
         OutlinedButton(enabled = transfer.isNotBlank(), onClick = {
             editing = runCatching { readWorkout(JSONObject(transfer)).copy(id = UUID.randomUUID().toString(), version = 1) }.getOrNull()
+            if (editing?.kind == WorkoutKind.BAIR_2_B) editing = editing?.copy(trial = true)
             invalid = editing == null
             if (!invalid) showEditor = true
         }) { Text(label("Import for review", "Импортирай за проверка")) }
@@ -99,6 +100,12 @@ internal fun WorkoutBuilder(plan: WinterPlan, activities: List<RecordedActivity>
     }
     if (workout != null) {
         WorkoutDetails(workout, plan.settings)
+        val previous = (plan.workouts + winterA()).filter { it.id == workout.id && it.version < workout.version }.distinctBy { it.version }
+        previous.sortedByDescending { it.version }.forEach { old ->
+            var expanded by remember(old) { mutableStateOf(false) }
+            TextButton(onClick = { expanded = !expanded }) { Text("${old.name} · v${old.version}") }
+            if (expanded) WorkoutDetails(old, plan.settings)
+        }
         val isArchived = workout.id in plan.adaptive.archived
         OutlinedButton(onClick = { editing = workout; showEditor = true }) { Text(label("Edit workout", "Редактирай тренировката")) }
         OutlinedButton(onClick = { editing = workout.copy(id = UUID.randomUUID().toString(), version = 1); showEditor = true }) {

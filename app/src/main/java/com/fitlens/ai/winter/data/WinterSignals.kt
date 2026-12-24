@@ -41,18 +41,19 @@ internal data class Signals(
     val lastSync: java.time.Instant? = null,
     val events: List<CalendarEvent> = emptyList(),
     val historyWindow: Pair<LocalDate, LocalDate>? = null,
+    val recoveryWritten: java.time.Instant? = null,
 ) {
     fun recovery(today: LocalDate): Recovery {
         val day = recoveryDays.firstOrNull { it.date == today.toString() }
-        val recent = activities.filter { it.date in today.minusDays(1)..today }
+        val recent = activities.distinctBy { it.id }.filter { it.date in today.minusDays(1)..today }
         val loads = recent.mapNotNull(RecordedActivity::load)
         val effects = recent.mapNotNull(RecordedActivity::aerobicEffect)
         val windows = (2L..28L step 2).mapNotNull { offset ->
             val end = today.minusDays(offset)
-            activities.filter { it.date in end.minusDays(1)..end }.mapNotNull(RecordedActivity::load).sumKnown()
+            activities.distinctBy { it.id }.filter { it.date in end.minusDays(1)..end }.mapNotNull(RecordedActivity::load).sumKnown()
         }
         return Recovery(day?.sleepMinutes, day?.hrvLastNightMs, day?.wellness?.get("hrvBaselineLow"),
-            day?.wellness?.get("restingHr"), recoveryDays.filter { it.date in today.minusDays(28).toString()..today.minusDays(1).toString() }
+            day?.wellness?.get("restingHr"), recoveryDays.distinctBy { it.date }.filter { it.date in today.minusDays(28).toString()..today.minusDays(1).toString() }
                 .mapNotNull { it.wellness["restingHr"] }.takeIf { it.size >= 7 }?.average(),
             loads.takeIf { it.isNotEmpty() }?.sum(), day?.wellness?.get("recoveryHours"),
             day?.wellness?.get("batteryLast"), effects.takeIf { it.isNotEmpty() }?.any { it >= 4 },
@@ -138,7 +139,10 @@ internal data class GarminMatchCache(
 internal fun loadGarminMatchCache(context: Context, today: LocalDate): GarminMatchCache {
     val cached = SharedPreferencesImportedMetricsStore(context).activityCacheBetween(
         "0000-01-01", today.plusDays(1).toString())
-    return GarminMatchCache(cached.rows.mapNotNull(GarminActivity::asWinterActivity), cached.historyWindow, cached.lastSync)
+    val rows = cached.rows.mapNotNull(GarminActivity::asWinterActivity).distinctBy { it.id }
+    // Legacy daily syncs had a timestamp and rows but no range. Do not infer coverage across gaps.
+    val legacy = rows.maxOfOrNull { it.date }?.takeIf { cached.lastSync != null }
+    return GarminMatchCache(rows, cached.historyWindow ?: legacy?.let { it to it }, cached.lastSync)
 }
 
 internal fun Signals.withGarminMatchCache(cache: GarminMatchCache): Signals =
@@ -165,7 +169,8 @@ internal fun loadSignals(context: Context, today: LocalDate): Signals {
     val event = events.mapNotNull {
         runCatching { LocalDate.parse(it.date) }.getOrNull()
     }.filter { it >= today }.minOrNull()
-    return Signals(recoveryDays = store.recoveryBetween(from, today.toString()), nutrition = days,
+    return Signals(recoveryDays = store.recoveryBetween(from, today.toString()).distinctBy { it.date }, nutrition = days,
+        recoveryWritten = store.lastRecoveryWrite(),
         eventDays = event?.let { ChronoUnit.DAYS.between(today, it) }, events = events)
         .withGarminMatchCache(loadGarminMatchCache(context, today))
 }

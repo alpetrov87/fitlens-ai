@@ -20,7 +20,7 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
     }
 
     override fun clear() = synchronized(lock) {
-        check(preferences.edit().remove(KEY_DAILY).remove(KEY_GARMIN_ACTIVITIES).remove(KEY_GARMIN_RECOVERY).remove("garmin_history_from").remove("garmin_history_to").remove("garmin_activities_synced_at").commit()) { "Не успях да изтрия импортираните данни." }
+        check(preferences.edit().remove(KEY_DAILY).remove(KEY_GARMIN_ACTIVITIES).remove(KEY_GARMIN_RECOVERY).remove("recovery_written").remove("garmin_history_from").remove("garmin_history_to").remove("garmin_activities_synced_at").commit()) { "Не успях да изтрия импортираните данни." }
     }
 
     override fun clearGarmin() = synchronized(lock) {
@@ -32,7 +32,7 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
             ) else row
         }.filter { it.myFitnessPalData }
         val array = JSONArray().apply { rows.forEach { put(it.toJson()) } }
-        check(preferences.edit().putString(KEY_DAILY, array.toString()).remove(KEY_GARMIN_ACTIVITIES).remove(KEY_GARMIN_RECOVERY).remove("garmin_history_from").remove("garmin_history_to").remove("garmin_activities_synced_at").commit()) { "Не успях да изтрия Garmin данните." }
+        check(preferences.edit().putString(KEY_DAILY, array.toString()).remove(KEY_GARMIN_ACTIVITIES).remove(KEY_GARMIN_RECOVERY).remove("recovery_written").remove("garmin_history_from").remove("garmin_history_to").remove("garmin_activities_synced_at").commit()) { "Не успях да изтрия Garmin данните." }
     }
 
     internal fun lastActivitySync(): java.time.Instant? = synchronized(lock) {
@@ -88,6 +88,9 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
         winterStore.update { cache.reconcile(it, java.time.LocalDate.now()) }
     }
 
+    internal fun lastRecoveryWrite() = preferences.getLong("recovery_written", 0)
+        .takeIf { it > 0 }?.let(java.time.Instant::ofEpochMilli)
+
     override fun recoveryBetween(startDate: String, endDate: String): List<GarminRecoveryDay> = synchronized(lock) {
         val array = readRecovery()
         (0 until array.length()).mapNotNull { i -> runCatching { array.getJSONObject(i).toRecovery() }.getOrNull() }
@@ -97,7 +100,8 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
     override fun replaceGarminRecoveryBetween(startDate: String, endDate: String, recovery: List<GarminRecoveryDay>) = synchronized(lock) {
         val all = recoveryBetween("0000-01-01", "9999-12-31").filterNot { it.date in startDate..endDate } + recovery
         val array = JSONArray().apply { all.sortedBy(GarminRecoveryDay::date).forEach { put(it.toJson()) } }
-        check(preferences.edit().putString(KEY_GARMIN_RECOVERY, array.toString()).commit()) { "Не успях да запазя данните за сън и HRV." }
+        check(preferences.edit().putString(KEY_GARMIN_RECOVERY, array.toString())
+            .putLong("recovery_written", System.currentTimeMillis()).commit()) { "Не успях да запазя данните за сън и HRV." }
     }
 
     private fun readActivitiesList(): List<GarminActivity> {

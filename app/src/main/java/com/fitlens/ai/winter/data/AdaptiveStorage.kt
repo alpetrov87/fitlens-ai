@@ -19,7 +19,7 @@ internal fun writeAdaptive(data: AdaptiveData): JSONObject {
         .put("minimumSleep", profile.minimumSleep).put("workloadRatio", profile.workloadRatio)
         .put("weeklyTargets", JSONObject(profile.weeklyTargets.mapKeys { it.key.name })))
         .put("aliases", JSONObject(data.aliases.mapValues {
-            JSONObject().put("category", it.value.category.name).put("templateId", it.value.templateId)
+            JSONObject().put("category", it.value.category.name).put("templateId", it.value.templateId).put("version", it.value.version)
         }))
         .put("baseline", data.baseline?.toString())
         .put("measurements", JSONArray(data.measurements.map {
@@ -54,7 +54,7 @@ internal fun readAdaptive(json: JSONObject?): AdaptiveData {
             p.optJSONObject("weeklyTargets").entries { k, v -> Sport.valueOf(k) to (v as Number).toInt() }),
         aliases = json.optJSONObject("aliases").entries { key, v ->
             val item = v as JSONObject
-            key to ActivityLabel(Category.valueOf(item.getString("category")), item.optString("templateId").ifBlank { null })
+            key to ActivityLabel(Category.valueOf(item.getString("category")), item.optString("templateId").ifBlank { null }, item.number("version")?.toInt())
         },
         baseline = json.optString("baseline").ifBlank { null }?.let(LocalDateTime::parse),
         measurements = json.optJSONArray("measurements")?.objects {

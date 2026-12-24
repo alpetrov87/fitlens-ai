@@ -50,6 +50,19 @@ class AdaptiveTrainingTest {
         assertNull(plan.bodySeries(today, Measurement::waist).average)
     }
 
+    @Test fun versionedExecutionAndClosedHrvWindow() {
+        val template = winterA()
+        val row = activity(34, Sport.STRENGTH, template.name)
+        val day = Session(today, Sport.STRENGTH, 18, activityId = row.id, workoutId = template.id, workoutVersion = template.version)
+        val plan = WinterPlan(sessions = mapOf(today to day), workouts = listOf(template.copy(version = template.version + 1)))
+        assertEquals(template, readPlan(writePlan(plan).toString()).executionTemplate(row))
+        assertNull(plan.executionTemplate(row.copy(id = 35)))
+        val yesterday = GarminRecoveryDay(today.minusDays(1).toString(), 480, 40)
+        val signals = Signals(recoveryDays = listOf(yesterday, yesterday, GarminRecoveryDay(today.toString(), 420, 50)))
+        assertEquals(40.0, assessRecovery(plan, signals, now).hrv7!!, 0.01)
+        assertEquals(45.0, signals.trend(today, 7).hrv!!, 0.01)
+    }
+
     @Test fun recognizesWinterAAndHistoricalHiitAndKeepsAliases() {
         val winter = activity(1, null, "bAIr 2.0 Winter A")
         val hiit = activity(2, null, "Old HIIT")

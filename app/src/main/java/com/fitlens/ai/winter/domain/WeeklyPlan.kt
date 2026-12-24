@@ -58,7 +58,7 @@ internal fun WinterPlan.templateCompatible(workout: Workout, day: Session): Bool
     val excluded = adaptive.profile.excluded.split(',').map(::aliasKey).filter(String::isNotBlank)
     val fitsSport = if (workout.kind == WorkoutKind.HIIT) day.sport == Sport.HIIT
         else day.sport in setOf(Sport.STRENGTH, Sport.CALISTHENICS, Sport.BANDS)
-    return fitsSport && workout.id !in adaptive.archived && workout.valid(settings) &&
+    return fitsSport && !(workout.kind == WorkoutKind.BAIR_2_B && workout.trial) && workout.id !in adaptive.archived && workout.valid(settings) &&
         day.duration?.let { workout.seconds() <= it.max * 60 } != false &&
         workout.blocks.flatMap(Block::steps).none { step -> excluded.any { aliasKey(step.name).contains(it) } }
 }

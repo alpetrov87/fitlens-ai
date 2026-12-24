@@ -175,7 +175,10 @@ internal fun WinterScreen(refreshKey: Any?, connected: Boolean, syncing: Boolean
                     WinterRoute.RECOVERY -> RecoveryScreen(cached, now, outcome.readiness, connected, syncing, sync)
                     WinterRoute.LIBRARY -> WorkoutBuilder(current, cached.activities, archive = { id, archived ->
                         saveAdaptive { it.copy(archived = if (archived) it.archived + id else it.archived - id) }
-                    }, exit = ::back) { workout -> save { it.copy(workouts = it.workouts + workout) } }
+                    }, exit = ::back) { workout -> save { stored ->
+                        require(stored.workouts.none { it.id == workout.id && it.version == workout.version })
+                        stored.copy(workouts = stored.workouts + workout)
+                    } }
                     WinterRoute.MUSCLES -> MuscleScreen(current, cached, now) { activityBack = WinterRoute.MUSCLES; selectedActivity = it; route = WinterRoute.ACTIVITY }
                     WinterRoute.BELLY -> BellyScreen(current, cached, now, ::saveAdaptive)
                     WinterRoute.REPORTS -> ReportPanel(current, cached, now, outcome)

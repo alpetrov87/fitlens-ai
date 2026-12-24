@@ -187,14 +187,14 @@ internal fun ActivityPanel(plan: WinterPlan, activity: RecordedActivity, save: (
     key(activity.id) {
         val initial = classify(activity, plan)
         var category by remember(initial) { mutableStateOf(initial.category) }
-        val topics = (plan.workouts + winterA()).groupBy(Workout::id).values.map { it.maxBy(Workout::version) }
-        var template by remember(initial) { mutableStateOf(topics.firstOrNull { it.id == initial.templateId }) }
+        val topics = (plan.workouts + winterA()).distinctBy { it.id to it.version }
+        var template by remember(initial) { mutableStateOf(plan.executionTemplate(activity)) }
         var future by remember { mutableStateOf(true) }
         Choice(category, Category.entries, label("Category", "Категория"), { categoryName(it) }) { category = it }
-        Choice(template, listOf(null) + topics, label("Workout", "Тренировка"), { it?.name ?: unknown }) { template = it }
+        Choice(template, listOf(null) + topics, label("Workout", "Тренировка"), { it?.let { "${it.name} v${it.version}" } ?: unknown }) { template = it }
         Toggle(label("Apply to future activities with this name or workout ID", "Прилагай за бъдещи активности със същото име или ID на тренировка"), future) { future = it }
         OutlinedButton(onClick = {
-            val value = ActivityLabel(category, template?.id)
+            val value = ActivityLabel(category, template?.id, template?.version)
             val name = aliasKey(activity.workoutName.orEmpty().ifBlank { activity.name })
             val alias = activity.workoutId?.let { "workout:$it" } ?: name.takeIf(String::isNotBlank)?.let { "name:$it" }
             save { data ->
@@ -223,7 +223,7 @@ internal fun ActivityPanel(plan: WinterPlan, activity: RecordedActivity, save: (
         Field(notes, label("Notes", "Бележки")) { notes = it.take(400) }
         Button(onClick = { save { it.copy(feedback = it.feedback + (activity.id to Feedback(rpe, fatigue, soreness, pleasure, discomfort, notes,
             comparison, changes, old?.templateId ?: linked?.workoutId ?: initial.templateId,
-            old?.version ?: linked?.workoutVersion ?: topics.firstOrNull { it.id == initial.templateId }?.version))) } }) {
+            old?.version ?: linked?.workoutVersion ?: plan.executionTemplate(activity)?.version))) } }) {
             Text(label("Save feedback", "Запази обратната връзка"))
         }
     }

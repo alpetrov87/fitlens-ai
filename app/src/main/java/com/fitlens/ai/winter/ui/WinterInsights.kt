@@ -84,6 +84,9 @@ internal fun RecoveryScreen(signals: Signals, now: ZonedDateTime, readiness: Rea
     var days by rememberSaveable { mutableIntStateOf(7) }
     MetricCard(label("Local recovery estimate", "Локална оценка за възстановяване"), readinessName(readiness.state),
         qualityName(readiness.quality), Modifier.fillMaxWidth())
+    Text(label("GOOD is not medical clearance or a requirement to train.", "GOOD не е медицинско разрешение или задължение за тренировка."))
+    Text(label("HRV baseline · previous 7 / 28 days, excluding today", "HRV база · предходни 7 / 28 дни без днес") +
+        " · " + metric(readiness.hrv7, "ms") + " / " + metric(readiness.hrv28, "ms"))
     readiness.reasons.forEach { Text("• " + recoveryReason(it), style = MaterialTheme.typography.bodyMedium) }
     Text(syncLabel(signals, now), style = MaterialTheme.typography.bodySmall)
     if (connected) OutlinedButton(onClick = sync, enabled = !syncing) {
