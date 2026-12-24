@@ -32,13 +32,13 @@ internal fun parseWeek(text: String, settings: Settings): WeeklyImport {
         val date = row.dateAt("date", "$prefix.date")
         val path = "$prefix ($date)"
         if (date !in monday..monday.plusDays(6) || !dates.add(date)) fail("$path.date", "Outside week or duplicate")
-        val sport = row.enumAt<Sport>("sport", "$path.sport") ?: fail("$path.sport", "Required")
+        val sport = normalizeSport(row.optString("sport"), exact = true) ?: fail("$path.sport", "Required")
         val duration = row.durationAt(sport, "$path.duration")
         val mode = row.enumAt<SessionMode>("mode", "$path.mode") ?: fail("$path.mode", "Required")
         val alternative = if (row.has("alternative")) {
             val item = row.optJSONObject("alternative") ?: fail("$path.alternative", "Expected object")
             item.keysAt("$path.alternative", "sport", "title", "duration", "intensity")
-            val other = item.enumAt<Sport>("sport", "$path.alternative.sport") ?: fail("$path.alternative.sport", "Required")
+            val other = normalizeSport(item.optString("sport"), exact = true) ?: fail("$path.alternative.sport", "Required")
             Alternative(other, item.textAt("title", "$path.alternative.title", 120), item.durationAt(other, "$path.alternative.duration"),
                 item.enumAt<Intensity>("intensity", "$path.alternative.intensity"))
         } else null

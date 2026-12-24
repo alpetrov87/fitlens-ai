@@ -1,11 +1,13 @@
 package com.fitlens.ai.data
 
 import android.content.Context
+import com.fitlens.ai.winter.data.*
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Only parsed daily measurements are stored locally; source CSV files and account credentials are not. */
 class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsStore {
+    private val winterStore = WinterStore(context)
     private val preferences = context.getSharedPreferences("fitlens_imports", Context.MODE_PRIVATE)
     private val lock = GLOBAL_LOCK
 
@@ -61,17 +63,29 @@ class SharedPreferencesImportedMetricsStore(context: Context) : ImportedMetricsS
             .sortedBy(GarminActivity::startTimeLocal)
     }
 
-    override fun replaceGarminActivities(date: String, activities: List<GarminActivity>) = synchronized(lock) {
-        val all = readActivitiesList().filterNot { it.startTimeLocal.startsWith(date) } + activities
-        val array = JSONArray().apply { all.asReversed().distinctBy(GarminActivity::activityId).sortedBy(GarminActivity::startTimeLocal).forEach { put(it.toJson()) } }
-        check(preferences.edit().putString(KEY_GARMIN_ACTIVITIES, array.toString()).putLong("garmin_activities_synced_at", System.currentTimeMillis()).commit()) { "Не успях да запазя Garmin активностите." }
-    }
+    override fun replaceGarminActivities(date: String, activities: List<GarminActivity>) =
+        replaceGarminActivitiesBetween(date, date, activities)
 
-    override fun replaceGarminActivitiesBetween(startDate: String, endDate: String, activities: List<GarminActivity>) = synchronized(lock) {
-        val all = readActivitiesList().filterNot { it.startTimeLocal.take(10) in startDate..endDate } + activities
-        val array = JSONArray().apply { all.asReversed().distinctBy(GarminActivity::activityId).sortedBy(GarminActivity::startTimeLocal).forEach { put(it.toJson()) } }
-        check(preferences.edit().putString(KEY_GARMIN_ACTIVITIES, array.toString()).putLong("garmin_activities_synced_at", System.currentTimeMillis())
-            .putString("garmin_history_from", startDate).putString("garmin_history_to", endDate).commit()) { "Не успях да запазя Garmin историята." }
+    override fun replaceGarminActivitiesBetween(startDate: String, endDate: String, activities: List<GarminActivity>) {
+        val cache = synchronized(lock) {
+            val retained = readActivitiesList().filterNot { it.startTimeLocal.take(10) in startDate..endDate }
+            val rows = (retained + activities).asReversed().distinctBy(GarminActivity::activityId)
+                .sortedBy(GarminActivity::startTimeLocal)
+            val array = JSONArray().apply { rows.forEach { put(it.toJson()) } }
+            val previous = activityHistoryWindow()
+            val start = java.time.LocalDate.parse(startDate)
+            val end = java.time.LocalDate.parse(endDate)
+            val contiguous = previous != null && previous.second.plusDays(1) >= start && previous.first.minusDays(1) <= end
+            val from = if (contiguous) minOf(previous!!.first, start) else start
+            val to = if (contiguous) maxOf(previous!!.second, end) else end
+            check(preferences.edit().putString(KEY_GARMIN_ACTIVITIES, array.toString())
+                .putLong("garmin_activities_synced_at", System.currentTimeMillis())
+                .putString("garmin_history_from", from.toString()).putString("garmin_history_to", to.toString())
+                .commit()) { "Не успях да запазя Garmin историята." }
+            GarminMatchCache(rows.mapNotNull { it.asWinterActivity() }, from to to, lastActivitySync())
+        }
+        // Never nest the preferences and plan locks.
+        winterStore.update { cache.reconcile(it, java.time.LocalDate.now()) }
     }
 
     override fun recoveryBetween(startDate: String, endDate: String): List<GarminRecoveryDay> = synchronized(lock) {

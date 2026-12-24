@@ -98,6 +98,15 @@ internal fun WorkoutHeroCard(outcome: AdaptiveAdvice, view: () -> Unit, another:
                 Icon(sportIcon(option.sport), null)
                 Text(label("Today's recommendation", "Днешната препоръка"), style = MaterialTheme.typography.labelLarge)
             }
+            if (outcome.state == DailyState.DAILY_PLAN_COMPLETED) {
+                Text(label("Daily plan completed", "Дневният план е изпълнен"), style = MaterialTheme.typography.titleLarge)
+                outcome.actual.forEach {
+                    Text("${it.name} · ${metric(it.seconds?.div(60), "min")} · ${metric(it.distanceMeters, "m")} · ${it.heartRate ?: "—"} bpm")
+                }
+                Text(label("Rest, eat and hydrate. No additional workout needed.", "Почини си, хапни и пий вода. Не е нужна още една тренировка."))
+                outcome.next?.let { Text(label("Next", "Следва") + " · ${it.date} · " + sportName(it.sport)) }
+                return@Column
+            }
             Text(workout?.name ?: sportName(option.sport), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             val rounds = workout?.blocks?.filter { block -> block.steps.any { it.kind in setOf(StepKind.TIMED, StepKind.REPS) } }
                 ?.sumOf(Block::rounds)?.takeIf { it > 1 }

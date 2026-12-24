@@ -102,7 +102,7 @@ internal fun writePlan(plan: WinterPlan): JSONObject {
             JSONObject().put("date", it.date.toString()).put("sport", it.sport.name).put("minutes", it.minutes)
                 .put("intensity", it.intensity?.name).put("status", it.status.name).put("activityId", it.activityId)
                 .put("replaces", it.replaces?.name).put("workoutId", it.workoutId).put("workoutVersion", it.workoutVersion)
-                .put("followUp", it.followUp?.name).put("followUpMinutes", it.followUpMinutes)
+                .put("followUpId", it.followUpId).put("followUp", it.followUp?.name).put("followUpMinutes", it.followUpMinutes)
                 .put("maxMinutes", it.maximumMinutes).put("title", it.title).put("notes", it.notes)
                 .put("mode", it.mode.name).put("templateHint", it.templateHint).put("source", it.source.name)
                 .put("timezone", it.timezone).put("ignoredIds", JSONArray(it.ignoredActivityIds.toList()))
@@ -149,6 +149,7 @@ internal fun readPlan(text: String): WinterPlan {
             templateHint = it.optString("templateHint").takeIf(String::isNotBlank),
             source = SessionSource.valueOf(it.optString("source", SessionSource.LOCAL.name)),
             timezone = it.optString("timezone").takeIf(String::isNotBlank),
+            followUpId = (it.opt("followUpId") as? Number)?.toLong(),
             ignoredActivityIds = it.optJSONArray("ignoredIds")?.let { ids ->
                 (0 until ids.length()).map(ids::getLong).toSet()
             }.orEmpty())

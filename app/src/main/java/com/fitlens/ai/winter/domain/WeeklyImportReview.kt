@@ -35,7 +35,7 @@ internal fun reviewWeek(plan: WinterPlan, incoming: WeeklyImport, today: LocalDa
     val rows = plan.sessions.filterKeys { it in incoming.monday..incoming.monday.plusDays(6) }
     val protected = rows.mapNotNull { (date, session) ->
         val reason = when {
-            session.activityId != null -> WeekProtection.LINKED
+            session.activityId != null || session.followUpId != null -> WeekProtection.LINKED
             session.status == Status.COMPLETED -> WeekProtection.COMPLETED
             session.status == Status.SKIPPED -> WeekProtection.SKIPPED
             date < today -> WeekProtection.PAST

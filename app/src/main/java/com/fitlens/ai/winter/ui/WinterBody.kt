@@ -60,14 +60,15 @@ internal fun BellyScreen(plan: WinterPlan, signals: Signals, now: ZonedDateTime,
     val nutrition = foodSummary(signals, plan.adaptive.confirmedDiary, today, 7)
     if (nutrition.logged == 0) EmptyState(label("No cached MFP entries for this period.", "Няма кеширани MFP записи за периода."))
     val window = signals.nutrition.filter { it.hasDiary && it.date in today.minusDays(6)..today }.distinctBy { it.date }
+    val confirmed = window.filter { it.date < today && it.date in plan.adaptive.confirmedDiary && it.validIntake }
     fun mean(values: List<Double>) = values.takeIf { it.isNotEmpty() }?.average()
     CardGrid(listOf(
-        { modifier -> MetricCard(label("Average intake", "Среден прием"), metric(mean(window.mapNotNull { it.calories }), "kcal"), null, modifier) },
+        { modifier -> MetricCard(label("Average intake", "Среден прием"), metric(mean(confirmed.mapNotNull { it.calories }), "kcal"), null, modifier) },
         { modifier -> MetricCard(label("Energy balance", "Енергиен баланс"), metric(nutrition.balance, "kcal"),
-            label("Confirmed days with both values", "Потвърдени дни с двете стойности"), modifier) },
-        { modifier -> MetricCard(label("Protein", "Протеин"), metric(mean(window.mapNotNull { it.protein }), "g"), null, modifier) },
-        { modifier -> MetricCard(label("Carbohydrates", "Въглехидрати"), metric(mean(window.mapNotNull { it.carbs }), "g"), null, modifier) },
-        { modifier -> MetricCard(label("Fat", "Мазнини"), metric(mean(window.mapNotNull { it.fat }), "g"), null, modifier) },
+            label("Intake − total · + surplus / − deficit", "Прием − разход · + излишък / − дефицит") + " · n=${nutrition.pairs}", modifier) },
+        { modifier -> MetricCard(label("Protein", "Протеин"), metric(mean(confirmed.mapNotNull { it.protein }), "g"), null, modifier) },
+        { modifier -> MetricCard(label("Carbohydrates", "Въглехидрати"), metric(mean(confirmed.mapNotNull { it.carbs }), "g"), null, modifier) },
+        { modifier -> MetricCard(label("Fat", "Мазнини"), metric(mean(confirmed.mapNotNull { it.fat }), "g"), null, modifier) },
     ))
     Text(label("Logged / confirmed / partial / missing", "Записани / потвърдени / непълни / липсващи") +
         " · ${nutrition.logged} / ${nutrition.complete} / ${nutrition.partial} / ${nutrition.missing}")

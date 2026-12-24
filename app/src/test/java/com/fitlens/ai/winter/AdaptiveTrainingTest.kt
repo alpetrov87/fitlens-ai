@@ -17,6 +17,28 @@ class AdaptiveTrainingTest {
         RecordedActivity(id, today.minusDays(daysAgo), sport, seconds, 2200.0, elevation, null, effect, null,
             name = name, startedAt = now.toLocalDateTime().minusDays(daysAgo))
 
+    @Test fun historicalSwimAndSecondSession() {
+        val day = Session(today, Sport.SWIM, 35, maximumMinutes = 45, followUp = Sport.WALK, followUpMinutes = 15)
+        val plan = WinterPlan(settings = Settings(equipment = setOf(Equipment.POOL)), sessions = mapOf(today to day))
+        val swim = activity(11, normalizeSport("Pool Swim"), "Pool Swim", seconds = 36.7 * 60)
+        val walk = activity(12, normalizeSport("WALKING"), "Walk", seconds = 900.0)
+        val rows = listOf(swim, swim, walk)
+        val window = today.plusDays(1) to today.plusDays(2)
+        val first = autoMatch(plan, listOf(swim), window, today)
+        assertEquals(11L, first.session(today).activityId)
+        assertEquals(DailyState.OPEN, adapt(first, Signals(), now, 45, Venue.ANY, conditions).state)
+        val both = autoMatch(first, rows, window, today)
+        assertEquals(both, autoMatch(readPlan(writePlan(both).toString()), rows, window, today))
+        val outcome = adapt(both, Signals(rows), now, 45, Venue.ANY, conditions)
+        assertEquals(DailyState.DAILY_PLAN_COMPLETED, outcome.state)
+        assertEquals(2, outcome.actual.size)
+        assertEquals(Sport.REST, outcome.advice.primary.sport)
+        val tired = Signals(recoveryDays = listOf(GarminRecoveryDay(today.toString(), 320, 50)))
+        val option = adapt(plan, tired, now, 45, Venue.ANY, conditions).advice.primary
+        assertEquals(Sport.SWIM, option.sport)
+        assertEquals(Intensity.EASY, option.intensity)
+    }
+
     @Test fun recognizesWinterAAndHistoricalHiitAndKeepsAliases() {
         val winter = activity(1, null, "bAIr 2.0 Winter A")
         val hiit = activity(2, null, "Old HIIT")
@@ -98,7 +120,9 @@ class AdaptiveTrainingTest {
     @Test fun nutritionSeparateExplicitCompletionAndUnknownAlcohol() {
         val complete = NutritionDay(today, 2000.0, 100.0, 200.0, 60.0, 3, expenditure = 2300.0, activeCalories = 430.0)
         val partial = NutritionDay(today.minusDays(1), null, 20.0, null, 10.0, 1)
-        val result = foodSummary(Signals(nutrition = listOf(complete, partial)), setOf(today), today, 7)
+        val result = foodSummary(Signals(nutrition = listOf(complete, partial)), setOf(today), today.plusDays(1), 7)
+        assertNull(foodSummary(Signals(nutrition = listOf(complete)), setOf(today), today, 7).balance)
+        assertEquals(1, result.pairs)
         assertEquals(2, result.logged)
         assertEquals(1, result.complete)
         assertEquals(1, result.partial)

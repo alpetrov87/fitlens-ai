@@ -82,6 +82,8 @@ internal fun trainingReport(
             }
         }
     }
+    appendLine(l("Intake − total expenditure (+ surplus, − deficit), confirmed closed days only. Active kcal already included. Recorded totals include partial today. Gap uses protein/carbs/fat 4/4/9 kcal/g and reported alcohol kcal only. Rounding and fiber may contribute.",
+        "Прием − общ разход (+ излишък, − дефицит) за потвърдени приключени дни. Активните kcal са включени. Записаните суми включват непълния ден. Разлика по Б/В/М 4/4/9 kcal/g и само отчетен алкохол. Възможни са закръгляне и фибри."))
     for (days in listOf(1, 7, 28, 90)) {
         val balance = trainingBalance(plan, signals, today, days)
         val nutrition = foodSummary(signals, plan.adaptive.confirmedDiary, today, days)
@@ -100,6 +102,10 @@ internal fun trainingReport(
             " · " + nutrition.totals.joinToString(" / ", transform = ::num))
         appendLine(l("Balance on confirmed days / total expenditure / active kcal", "Баланс за потвърдени дни / общ разход / активни kcal") +
             " · ${num(nutrition.balance)} / ${num(nutrition.totalExpenditure)} / ${num(nutrition.activeCalories)}")
+        appendLine(l("Paired days / expenditure days", "Дни с двойки / дни с разход") + " · ${nutrition.pairs} / ${nutrition.expenditureDays}")
+        val samples = signals.recoveryDays.distinctBy { it.date }.filter { it.date in today.minusDays(days - 1L).toString()..today.toString() }
+        appendLine(l("Including today · HRV/RHR/sleep samples", "С днешния ден · HRV/пулс/сън брой") +
+            " · ${samples.count { it.hrvLastNightMs != null }}/${samples.count { it.wellness["restingHr"] != null }}/${samples.count { it.sleepMinutes != null }}")
         val trend = signals.trend(today, days)
         appendLine(l("Mean HRV ms / RHR bpm / sleep min", "Средно HRV ms / пулс в покой bpm / сън мин") +
             " · ${num(trend.hrv)} / ${num(trend.restingHr)} / ${num(trend.sleepMinutes)}")
@@ -139,7 +145,7 @@ internal fun trainingReport(
     if (full) measures.takeLast(28).forEach { appendLine("- ${it.at} · ${num(it.weight)} kg · ${num(it.waist)} cm · ${num(it.navel)} cm") }
     heading(l("Recovery and recommendation", "Възстановяване и препоръка"))
     appendLine("${readiness.state} · ${readiness.quality} · ${readiness.reasons}")
-    appendLine(l("HRV 7 / 28 days, status, sleep score, stress", "HRV 7 / 28 дни, статус, оценка на сън, стрес") +
+    appendLine(l("HRV previous 7 / 28 closed days, status, sleep score, stress", "HRV предходни 7 / 28 завършени дни, статус, оценка на сън, стрес") +
         " · ${num(readiness.hrv7)} / ${num(readiness.hrv28)} · ${readiness.status ?: unknown} · ${num(readiness.sleepScore)} · ${num(readiness.stress)}")
     val option = suggested.advice.primary
     appendLine("${option.sport} · ${option.minutes} min · ${option.intensity} · ${suggested.workout?.name.orEmpty()}")

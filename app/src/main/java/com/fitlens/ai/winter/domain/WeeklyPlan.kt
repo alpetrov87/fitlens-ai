@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
-internal enum class SessionMode { PLANNED, CONDITIONAL }
+internal enum class SessionMode { PLANNED, CONDITIONAL, OPTIONAL }
 internal enum class SessionSource { LOCAL, IMPORTED }
 internal data class MinuteRange(val min: Int, val max: Int) {
     init { require(min in 0..600 && max in min..600) }
@@ -67,12 +67,13 @@ internal fun WinterPlan.editSession(original: Session?, updated: Session, expect
     val actualDestination = sessions[updated.date]
     require(actualDestination == expectedDestination) { "Destination changed. Reopen the editor." }
     if (actualDestination != null && original?.date != updated.date) {
-        require(replace && actualDestination.activityId == null && actualDestination.status != Status.COMPLETED)
+        require(replace && actualDestination.followUpId == null && actualDestination.activityId == null && actualDestination.status != Status.COMPLETED)
     }
     val workout = assignedTemplate(updated)
     if (original?.workoutId != updated.workoutId || original?.workoutVersion != updated.workoutVersion) {
         require(updated.workoutId == null || workout != null && templateCompatible(workout, updated))
     }
+    require(original?.followUpId == null || (updated.followUpId == original.followUpId && original.followUp == updated.followUp))
     val retained = if (original == null) sessions else sessions - original.date
     require(updated.activityId == null || retained.values.none { it.date != updated.date && it.activityId == updated.activityId })
     return copy(sessions = retained + (updated.date to updated))
@@ -80,6 +81,6 @@ internal fun WinterPlan.editSession(original: Session?, updated: Session, expect
 
 internal fun WinterPlan.deleteSession(expected: Session): WinterPlan {
     require(sessions[expected.date] == expected)
-    require(expected.activityId == null && expected.status != Status.COMPLETED) { "Keep completed or linked history." }
+    require(expected.followUpId == null && expected.activityId == null && expected.status != Status.COMPLETED) { "Keep completed or linked history." }
     return copy(sessions = sessions - expected.date)
 }

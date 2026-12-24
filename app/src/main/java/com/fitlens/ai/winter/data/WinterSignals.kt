@@ -23,8 +23,11 @@ internal data class NutritionDay(
     val confirmed: Boolean = false,
     val activeCalories: Double? = null,
 ) {
+    val validIntake get() = calories != null && calories.isFinite() && calories > 0
+    val validTotal get() = expenditure != null && expenditure.isFinite() && expenditure > 0 &&
+        (activeCalories == null || expenditure >= activeCalories)
     val macroDifference: Double? get() = if (calories != null && protein != null && carbs != null && fat != null)
-        calories - (protein * 4 + carbs * 4 + fat * 9) else null
+        calories - (protein * 4 + carbs * 4 + fat * 9 + (alcoholCalories ?: 0.0)) else null
     val possiblyIncomplete: Boolean get() = loggedMeals < 3 || listOf(calories, protein, carbs, fat).any { it == null }
     // A total expenditure source already includes activity. MFP adjustments are not added.
     val balance: Double? get() = expenditure?.let { total -> calories?.takeUnless { possiblyIncomplete }?.minus(total) }
@@ -60,8 +63,9 @@ internal data class Signals(
         val period = today.minusDays((days - 1).toLong())..today
         val rows = activities.filter { it.date in period }.distinctBy(RecordedActivity::id)
         val food = nutrition.filter { it.date in period }
+        val closed = food.filter { it.confirmed && it.date < today && it.validIntake }
         val zones = (1..5).map { zone -> rows.mapNotNull { it.hrZonesSeconds[zone] }.sumKnown()?.div(60) }
-        val recovery = recoveryDays.filter { it.date >= period.start.toString() && it.date <= today.toString() }
+        val recovery = recoveryDays.distinctBy { it.date }.filter { it.date >= period.start.toString() && it.date <= today.toString() }
         return Trend(rows.map { it.date }.distinct().size.takeIf { rows.isNotEmpty() },
             rows.filter { it.sport?.aerobic == true }.mapNotNull(RecordedActivity::seconds).sumKnown()?.div(60),
             rows.filter { it.sport in listOf(Sport.TRAIL, Sport.WINTER_TRAIL, Sport.PARK_RUN) }.mapNotNull(RecordedActivity::distanceMeters).sumKnown()?.div(1000),
@@ -70,13 +74,13 @@ internal data class Signals(
             rows.filter { it.sport == Sport.SWIM }.mapNotNull(RecordedActivity::seconds).sumKnown()?.div(60),
             recovery.mapNotNull { it.hrvLastNightMs?.toDouble() }.averageKnown(),
             recovery.mapNotNull { it.wellness["restingHr"] }.averageKnown(),
-            food.filterNot(NutritionDay::possiblyIncomplete).mapNotNull(NutritionDay::calories).averageKnown(),
+            closed.mapNotNull(NutritionDay::calories).averageKnown(),
             food.count(NutritionDay::hasDiary), food.mapNotNull(NutritionDay::weight).averageKnown(),
             recovery.mapNotNull { it.sleepMinutes?.toDouble() }.averageKnown(), zones,
-            food.filterNot(NutritionDay::possiblyIncomplete).mapNotNull(NutritionDay::protein).averageKnown(),
-            food.filterNot(NutritionDay::possiblyIncomplete).mapNotNull(NutritionDay::carbs).averageKnown(),
-            food.filterNot(NutritionDay::possiblyIncomplete).mapNotNull(NutritionDay::fat).averageKnown(),
-            food.mapNotNull(NutritionDay::balance).averageKnown())
+            closed.mapNotNull(NutritionDay::protein).averageKnown(),
+            closed.mapNotNull(NutritionDay::carbs).averageKnown(),
+            closed.mapNotNull(NutritionDay::fat).averageKnown(),
+            closed.filter { it.validTotal }.mapNotNull { it.calories!! - it.expenditure!! }.averageKnown())
     }
 }
 
@@ -93,23 +97,7 @@ private fun List<Double>.averageKnown() = takeIf { it.isNotEmpty() }?.average()
 internal fun GarminActivity.asWinterActivity(): RecordedActivity? {
     val date = runCatching { LocalDate.parse(startTimeLocal.take(10)) }.getOrNull() ?: return null
     if (activityId <= 0) return null
-    val key = activityTypeKey.lowercase(Locale.ROOT)
-    val sport = when {
-        "trail" in key && "run" in key -> Sport.TRAIL
-        "run" in key -> Sport.PARK_RUN
-        "hik" in key -> Sport.HIKE
-        "walk" in key -> Sport.WALK
-        "swim" in key -> Sport.SWIM
-        ("cycl" in key || "bik" in key) && ("indoor" in key || "virtual" in key) -> Sport.INDOOR_CYCLE
-        "cycl" in key || "bik" in key -> Sport.CYCLE
-        "backcountry_ski" in key || "ski_tour" in key -> Sport.SKI_TOUR
-        key in setOf("resort_skiing", "alpine_skiing", "downhill_skiing", "skiing") -> Sport.ALPINE_SKI
-        "strength" in key -> Sport.STRENGTH
-        "mobility" in key || "yoga" in key || "stretch" in key -> Sport.MOBILITY
-        "recovery" in key -> Sport.RECOVERY
-        "hiit" in key -> Sport.HIIT
-        else -> null
-    }
+    val sport = normalizeSport(activityTypeKey) ?: normalizeSport(name, exact = true)
     return RecordedActivity(activityId, date, sport, durationSeconds, distanceMeters, elevationGainMeters,
         averageHeartRate, wellness["aerobic"], wellness["trainingLoad"],
         (1..5).mapNotNull { zone -> wellness["hrZone$zone"]?.let { zone to it } }.toMap(), name, activityTypeKey, workoutId, workoutName,
@@ -143,13 +131,13 @@ internal data class GarminMatchCache(
     fun confirmImport(plan: WinterPlan, preview: WeekReview, today: LocalDate, replace: Set<LocalDate>): WinterPlan {
         val updated = confirmWeek(plan, preview, today, replace)
         val changed = preview.changedDates(replace)
-        return if (changed.isEmpty()) updated else reconcile(updated, today, changed)
+        return if (changed.isEmpty()) updated else reconcile(updated, today)
     }
 }
 
 internal fun loadGarminMatchCache(context: Context, today: LocalDate): GarminMatchCache {
     val cached = SharedPreferencesImportedMetricsStore(context).activityCacheBetween(
-        today.minusDays(89).toString(), today.toString())
+        "0000-01-01", today.plusDays(1).toString())
     return GarminMatchCache(cached.rows.mapNotNull(GarminActivity::asWinterActivity), cached.historyWindow, cached.lastSync)
 }
 

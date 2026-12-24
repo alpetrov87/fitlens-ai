@@ -67,6 +67,7 @@ internal data class Session(
     val source: SessionSource = SessionSource.LOCAL,
     val timezone: String? = null,
     val ignoredActivityIds: Set<Long> = emptySet(),
+    val followUpId: Long? = null,
 ) {
     val duration: MinuteRange? get() = minutes?.let { MinuteRange(it, maximumMinutes ?: it) }
 

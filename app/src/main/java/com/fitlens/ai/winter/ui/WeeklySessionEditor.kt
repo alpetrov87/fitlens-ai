@@ -48,6 +48,11 @@ internal fun SessionEditor(
                 session.sport == Sport.REST && session.status != Status.SKIPPED -> label("Planned rest", "Планирана почивка")
                 else -> statusName(session.status)
             }, style = MaterialTheme.typography.bodySmall)
+            if (session.mode == SessionMode.OPTIONAL) Text(label("Optional", "По избор"))
+            if (session.required && !session.done && session.status != Status.SKIPPED) {
+                if (session.date < LocalDate.now()) Text(label("Overdue", "Просрочена"))
+                if (session.date > LocalDate.now()) Text(label("Upcoming", "Предстояща"))
+            }
             if (session.mode == SessionMode.CONDITIONAL) Text(label("Conditional", "Условна тренировка"))
             if (session.notes.isNotBlank()) Text(session.notes)
             session.alternative?.let {
@@ -234,7 +239,7 @@ private fun SessionFields(plan: WinterPlan, session: Session, save: (Session) ->
     }
     Field(notes, label("Notes", "Бележки")) { notes = it.take(500) }
     Choice(mode, SessionMode.entries, label("Mode", "Режим"), {
-        if (it == SessionMode.PLANNED) label("Planned", "Планирана") else label("Conditional", "Условна")
+        if (it == SessionMode.PLANNED) label("Planned", "Планирана") else if (it == SessionMode.OPTIONAL) label("Optional", "По избор") else label("Conditional", "Условна")
     }) { mode = it }
     if (session.activityId == null) Choice(status, Status.entries, label("Status", "Статус"), {
         if (it == Status.COMPLETED) label("Completed manually", "Изпълнена ръчно") else statusName(it)

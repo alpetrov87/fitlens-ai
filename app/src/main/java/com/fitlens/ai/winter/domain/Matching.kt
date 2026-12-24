@@ -26,7 +26,7 @@ internal data class RecordedActivity(
 )
 
 internal fun matchCandidates(plan: WinterPlan, session: Session, activities: List<RecordedActivity>): List<RecordedActivity> {
-    val used = plan.sessions.values.filter { it.date != session.date }.mapNotNull(Session::activityId).toSet()
+    val used = plan.sessions.values.flatMap { listOfNotNull(it.activityId, it.followUpId) }.toSet()
     return activities.distinctBy(RecordedActivity::id).filter {
         it.id > 0 && it.dateIn(session) == session.date && it.id !in used
     }
@@ -53,7 +53,7 @@ internal fun unlinkActivity(plan: WinterPlan, expected: Session): WinterPlan {
     val id = requireNotNull(expected.activityId)
     return plan.copy(sessions = plan.sessions + (expected.date to expected.copy(
         activityId = null, ignoredActivityIds = expected.ignoredActivityIds + id,
-        status = if (expected.status == Status.REPLACED) Status.REPLACED else Status.COMPLETED,
+        status = if (expected.status == Status.REPLACED) Status.REPLACED else Status.PLANNED,
     )))
 }
 
@@ -89,24 +89,80 @@ private fun reviewGarminMatch(
 ): GarminMatch {
     if (session.date > today) return GarminMatch.Unmatched.FUTURE
     val duration = session.duration ?: return GarminMatch.Unmatched.NO_PLANNED_DURATION
-    if (historyWindow == null || session.date !in historyWindow.first..historyWindow.second)
-        return GarminMatch.Unmatched.HISTORY_UNAVAILABLE
+    if (historyWindow == null) return GarminMatch.Unmatched.HISTORY_UNAVAILABLE
+    // A short refresh replaces the coverage metadata, but retains earlier rows.
     val candidates = matchCandidates(plan, session, activities).filter { it.id !in session.ignoredActivityIds }
-    if (candidates.isEmpty()) return GarminMatch.Unmatched.NO_CANDIDATE
+    if (candidates.isEmpty()) return if (session.date in historyWindow.first..historyWindow.second)
+        GarminMatch.Unmatched.NO_CANDIDATE else GarminMatch.Unmatched.HISTORY_UNAVAILABLE
     val compatible = candidates.filter { compatibleSport(it.sport, session.sport) }
-    if (compatible.size > 1) return GarminMatch.Unmatched.MULTIPLE_CANDIDATES
-    if (candidates.any { it.sport == null }) return GarminMatch.Unmatched.SPORT_UNKNOWN
-    val match = compatible.singleOrNull() ?: return GarminMatch.Unmatched.SPORT_MISMATCH
-    val seconds = match.seconds?.takeIf { it.isFinite() && it > 0 } ?: return GarminMatch.Unmatched.DURATION_UNKNOWN
+    if (compatible.isEmpty()) return if (candidates.any { it.sport == null })
+        GarminMatch.Unmatched.SPORT_UNKNOWN else GarminMatch.Unmatched.SPORT_MISMATCH
     val tolerance = if (duration.min == duration.max) maxOf(5.0, duration.min * 0.25) else 5.0
-    return if (seconds / 60 in (duration.min - tolerance)..(duration.max + tolerance)) GarminMatch.Candidate(match.id)
-        else GarminMatch.Unmatched.DURATION_OUTSIDE_TOLERANCE
+    val timed = compatible.filter { it.seconds != null && it.seconds.isFinite() && it.seconds > 0 }
+    if (timed.isEmpty()) return GarminMatch.Unmatched.DURATION_UNKNOWN
+    if (timed.size < compatible.size) return GarminMatch.Unmatched.MULTIPLE_CANDIDATES
+    val fits = timed.filter { it.seconds!! / 60 in (duration.min - tolerance)..(duration.max + tolerance) }
+    if (fits.isEmpty()) return GarminMatch.Unmatched.DURATION_OUTSIDE_TOLERANCE
+    val template = plan.assignedTemplate(session)?.name ?: session.templateHint
+    val preferred = fits.filter { template != null && aliasKey(template) == aliasKey(it.workoutName ?: it.name) }
+    return preferred.ifEmpty { fits }.singleOrNull()?.let { GarminMatch.Candidate(it.id) }
+        ?: GarminMatch.Unmatched.MULTIPLE_CANDIDATES
 }
 
 internal fun autoMatch(
     plan: WinterPlan, activities: List<RecordedActivity>, historyWindow: Pair<LocalDate, LocalDate>?, today: LocalDate,
     dates: Set<LocalDate>? = null,
-): WinterPlan = reviewGarminMatches(plan, activities, historyWindow, today).entries.fold(plan) { current, (date, match) ->
-    if (match is GarminMatch.Candidate && (dates == null || date in dates))
-        linkActivity(current, date, match.id, activities) else current
+): WinterPlan {
+    val primary = reviewGarminMatches(plan, activities, historyWindow, today).entries.fold(plan) { current, (date, match) ->
+        if (match is GarminMatch.Candidate && (dates == null || date in dates))
+            linkActivity(current, date, match.id, activities) else current
+    }
+    val pending = primary.sessions.values.filter { it.followUp != null && it.followUpId == null &&
+        it.status != Status.SKIPPED && (dates == null || it.date in dates) }
+    val claims = pending.mapNotNull { day ->
+        val result = reviewGarminMatch(primary, day.secondSession(), activities, historyWindow, today)
+        (result as? GarminMatch.Candidate)?.let { day to it.id }
+    }
+    val unique = claims.groupBy { it.second }.values.mapNotNull { it.singleOrNull() }
+    return primary.copy(sessions = primary.sessions + unique.associate { (day, id) -> day.date to day.copy(followUpId = id) })
+}
+
+internal fun Session.secondSession() = Session(date, requireNotNull(followUp), followUpMinutes,
+    mode = mode, timezone = timezone, activityId = followUpId, ignoredActivityIds = ignoredActivityIds,
+    status = if (status == Status.SKIPPED) Status.SKIPPED else if (followUpId == null) Status.PLANNED else Status.COMPLETED)
+
+internal fun WinterPlan.execution() = sessions.values.flatMap {
+    if (it.followUp == null) listOf(it) else listOf(it, it.secondSession())
+}
+
+internal val Session.done get() = activityId != null || status == Status.COMPLETED
+internal val Session.required get() = mode == SessionMode.PLANNED && sport != Sport.REST
+
+
+internal fun normalizeSport(raw: String, exact: Boolean = false): Sport? {
+    val key = aliasKey(raw).replace(' ', '_')
+    Sport.entries.firstOrNull { it.name.equals(key, true) }?.let { return it }
+    when (key) {
+        "pool_swim", "pool_swimming", "swimming", "lap_swimming" -> return Sport.SWIM
+        "walking" -> return Sport.WALK
+        "trail_run", "trail_running" -> return Sport.TRAIL
+        "strength_training" -> return Sport.STRENGTH
+    }
+    if (exact) return null
+    return when {
+        "trail" in key && "run" in key -> Sport.TRAIL
+        "run" in key -> Sport.PARK_RUN
+        "hik" in key -> Sport.HIKE
+        "walk" in key -> Sport.WALK
+        "swim" in key -> Sport.SWIM
+        ("cycl" in key || "bik" in key) && ("indoor" in key || "virtual" in key) -> Sport.INDOOR_CYCLE
+        "cycl" in key || "bik" in key -> Sport.CYCLE
+        "backcountry_ski" in key || "ski_tour" in key -> Sport.SKI_TOUR
+        key in setOf("resort_skiing", "alpine_skiing", "downhill_skiing", "skiing") -> Sport.ALPINE_SKI
+        "strength" in key -> Sport.STRENGTH
+        "mobility" in key || "yoga" in key || "stretch" in key -> Sport.MOBILITY
+        "recovery" in key -> Sport.RECOVERY
+        "hiit" in key -> Sport.HIIT
+        else -> null
+    }
 }

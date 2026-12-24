@@ -250,13 +250,13 @@ class WeeklyPlanTest {
         assertNull(matched(swim(minutes = null)))
         assertNull(matched(swim(), swim(id = 2)))
         assertNull(matched(swim(), swim(id = 2, minutes = null)))
-        assertNull(matched(swim(), swim(id = 2, sport = null)))
+        assertEquals(1L, matched(swim(), swim(id = 2, sport = null)))
         assertNull(matched(swim(sport = Sport.WALK)))
         assertNull(matched(swim(date = beforeWeek)))
         assertEquals(1L, matched(swim(date = beforeWeek).copy(instant = Instant.parse("2026-12-20T22:15:00Z"))))
         assertEquals(plan, autoMatch(plan, listOf(swim()), null, sunday))
         assertEquals(plan, autoMatch(plan, listOf(swim()), history, beforeWeek))
-        assertEquals(plan, autoMatch(plan, listOf(swim()), monday.plusDays(1) to sunday, sunday))
+        assertEquals(1L, autoMatch(plan, listOf(swim()), monday.plusDays(1) to sunday, sunday).sessions[monday]?.activityId)
     }
 
     @Test fun unknownConditionalOptionalRestAndManualStatusRemainDistinct() {

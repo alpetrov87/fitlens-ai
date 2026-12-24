@@ -18,12 +18,12 @@ internal fun assessRecovery(plan: WinterPlan, signals: Signals, now: ZonedDateTi
     val profile = plan.adaptive.profile
     val current = signals.recoveryDays.firstOrNull { it.date == today.toString() }
     val raw = signals.recovery(today)
-    fun baseline(days: Long): Double? = signals.recoveryDays
+    fun baseline(days: Long): Double? = signals.recoveryDays.distinctBy { it.date }
         .filter { it.date in today.minusDays(days).toString()..today.minusDays(1).toString() }
         .mapNotNull { it.hrvLastNightMs }.takeIf { it.isNotEmpty() }?.average()
     val hrv7 = baseline(7)
     val hrv28 = baseline(28)
-    val baselineDays = signals.recoveryDays.count {
+    val baselineDays = signals.recoveryDays.distinctBy { it.date }.count {
         it.hrvLastNightMs != null && it.date in today.minusDays(28).toString()..today.minusDays(1).toString()
     }
     val lowerReference = raw.hrvLowerBaseline ?: hrv28?.takeIf { baselineDays >= 7 }?.times(0.82)
@@ -132,7 +132,9 @@ internal fun muscleCoverage(plan: WinterPlan, rows: List<RecordedActivity>): Cov
 }
 
 internal enum class AdaptiveReason { RECOVERY, STRENGTH_BALANCE, WEEKLY_BALANCE, RETURN_TO_RUNNING, FREQUENCY, AVAILABILITY, PREFERENCE, NO_COMPATIBLE_TEMPLATE }
-internal data class AdaptiveAdvice(val advice: Advice, val readiness: ReadinessResult, val reasons: Set<AdaptiveReason>, val workout: Workout?)
+internal enum class DailyState { OPEN, DAILY_PLAN_COMPLETED }
+internal data class AdaptiveAdvice(val advice: Advice, val readiness: ReadinessResult, val reasons: Set<AdaptiveReason>, val workout: Workout?,
+    val state: DailyState = DailyState.OPEN, val actual: List<RecordedActivity> = emptyList(), val next: Session? = null)
 
 internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time: Int, venue: Venue,
     weather: WeatherProvider, fatigue: Int? = null, soreness: Int? = null): AdaptiveAdvice {
@@ -147,6 +149,17 @@ internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time:
     if (limit < time) reasons += AdaptiveReason.AVAILABILITY
     val restricted = readiness.state == Readiness.REDUCED
     val rest = Option(Sport.REST, 0, Intensity.EASY)
+    val saved = plan.execution().filter { it.date == today }
+    val required = saved.filter { it.required }
+    val pending = required.firstOrNull { !it.done && it.status != Status.SKIPPED }
+    if (required.isNotEmpty() && required.all { it.done }) {
+        val ids = saved.mapNotNull { it.activityId }
+        return AdaptiveAdvice(Advice(rest, emptyList(), emptySet(), Confidence.HIGH), readiness, emptySet(), null,
+            DailyState.DAILY_PLAN_COMPLETED, signals.activities.distinctBy { it.id }.filter { it.id in ids },
+            plan.execution().filter { it.date > today && it.required && !it.done && it.status != Status.SKIPPED }.minByOrNull { it.date })
+    }
+    if (saved.isNotEmpty() && pending == null)
+        return AdaptiveAdvice(Advice(rest, emptyList(), setOf(Reason.SCHEDULE), Confidence.HIGH), readiness, emptySet(), null)
     if (venue == Venue.REST || limit < 5) {
         return AdaptiveAdvice(Advice(rest, emptyList(), emptySet(), Confidence.LOW), readiness, reasons + AdaptiveReason.AVAILABILITY, null)
     }
@@ -159,7 +172,7 @@ internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time:
         Venue.OUTDOORS -> sport.outdoors
         else -> true
     }
-    var sport = plan.session(today).sport
+    var sport = pending?.sport ?: plan.session(today).sport
     val lackingStrength = week.activeDays != null && month.activeDays != null &&
         Category.STRENGTH !in week.minutes && recent.none { classify(it, plan).category == Category.STRENGTH }
     val weekRows = signals.activities.distinctBy(RecordedActivity::id).filter { it.date in today.minusDays(6)..today }
@@ -168,6 +181,9 @@ internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time:
     }.maxByOrNull { (candidate, count) -> count - weekRows.count { it.sport == candidate } }?.key
     when {
         restricted -> { sport = Sport.RECOVERY; reasons += AdaptiveReason.RECOVERY }
+        pending != null && fits(sport) -> {
+            if (readiness.state != Readiness.GOOD || goalMet || saved.any { it.done }) reasons += AdaptiveReason.RECOVERY
+        }
         goalMet -> { sport = Sport.RECOVERY; reasons += AdaptiveReason.FREQUENCY }
         readiness.state == Readiness.GOOD && lackingStrength && fits(Sport.CALISTHENICS) -> {
             sport = Sport.CALISTHENICS; reasons += AdaptiveReason.STRENGTH_BALANCE
@@ -187,9 +203,10 @@ internal fun adapt(plan: WinterPlan, signals: Signals, now: ZonedDateTime, time:
     val runningReturn = sport in setOf(Sport.PARK_RUN, Sport.TRAIL, Sport.WINTER_TRAIL) &&
         (lastRun == null || lastRun < today.minusDays(profile.easyReturnDays.toLong()))
     if (runningReturn) { sport = Sport.PARK_RUN; reasons += AdaptiveReason.RETURN_TO_RUNNING }
-    val available = if (runningReturn) minOf(limit, 20) else limit
+    val plannedLimit = pending?.duration?.let { if (AdaptiveReason.RECOVERY in reasons) it.min else it.max } ?: limit
+    val available = minOf(limit, plannedLimit, if (runningReturn) 20 else limit)
     val desired = if (sport in home) minOf(available, plan.settings.targetMinutes) else available
-    val intensity = if (readiness.state != Readiness.GOOD || runningReturn || (signals.eventDays ?: Long.MAX_VALUE) in 0..2) Intensity.EASY
+    val intensity = if (readiness.state != Readiness.GOOD || AdaptiveReason.RECOVERY in reasons || pending?.intensity == Intensity.EASY || runningReturn || (signals.eventDays ?: Long.MAX_VALUE) in 0..2) Intensity.EASY
         else if (profile.mode in setOf(TrainingMode.PERFORMANCE, TrainingMode.RACE) && sport == Sport.HIIT) Intensity.HARD
         else Intensity.MODERATE
     val session = Session(today, sport, if (sport == Sport.REST) 0 else desired, intensity)
@@ -236,18 +253,20 @@ internal fun weightAverage(history: List<Measurement>, day: LocalDate): Double? 
         .takeIf { it.isNotEmpty() }?.average()
 
 internal data class FoodSummary(val logged: Int, val complete: Int, val partial: Int, val missing: Int,
-    val totals: List<Double?>, val balance: Double?, val activeCalories: Double?, val totalExpenditure: Double?)
+    val totals: List<Double?>, val balance: Double?, val activeCalories: Double?, val totalExpenditure: Double?, val pairs: Int, val expenditureDays: Int)
 internal fun foodSummary(signals: Signals, confirmed: Set<LocalDate>, today: LocalDate, days: Int): FoodSummary {
     val window = signals.nutrition.distinctBy(NutritionDay::date)
         .filter { it.date in today.minusDays(days.toLong() - 1)..today }
     val rows = window.filter(NutritionDay::hasDiary)
-    val complete = rows.filter { it.date in confirmed }
+    val complete = rows.filter { it.date < today && it.date in confirmed && it.validIntake }
+    val pairs = complete.filter { it.validTotal }
+    val totalsByDay = window.filter { it.date < today && it.validTotal }.mapNotNull { it.expenditure }
     val totals = listOf<(NutritionDay) -> Double?>(
         { it.calories }, { it.protein }, { it.carbs }, { it.fat }, { it.alcoholCalories }, { it.sugar }, { it.fiber }, { it.macroDifference }
     ).map { field -> rows.mapNotNull(field).sumPresent() }
     return FoodSummary(rows.size, complete.size, rows.size - complete.size, days - rows.size, totals,
-        complete.mapNotNull { row -> row.expenditure?.let { total -> row.calories?.minus(total) } }.sumPresent(),
-        window.mapNotNull(NutritionDay::activeCalories).sumPresent(), window.mapNotNull(NutritionDay::expenditure).sumPresent())
+        pairs.mapNotNull { row -> row.expenditure?.let { total -> row.calories?.minus(total) } }.sumPresent(),
+        window.mapNotNull(NutritionDay::activeCalories).sumPresent(), totalsByDay.sumPresent(), pairs.size, totalsByDay.size)
 }
 
 internal fun displayNumber(value: Double?): String = value?.let { ((it * 10).roundToInt() / 10.0).toString() } ?: "Unknown"
