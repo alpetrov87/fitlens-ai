@@ -11,6 +11,7 @@ import java.time.LocalDate
 internal data class Retrieved(val data: Archive, val at: Instant)
 internal data class ArchiveState(
     val configured: Boolean = false,
+    val requireVpn: Boolean = false,
     val selected: Boolean = false,
     val days: Int = 7,
     val status: Status = Status.OFF,
@@ -37,7 +38,7 @@ internal class ArchiveSession(
         scope.launch {
             try {
                 connection = withContext(Dispatchers.IO) { store.read() }
-                state.value = if (connection == null) ArchiveState() else ArchiveState(true, status = Status.READY)
+                state.value = if (connection == null) ArchiveState() else ArchiveState(true, requireVpn = connection!!.requireVpn, status = Status.READY)
             } catch (_: Exception) {
                 state.value = ArchiveState(status = Status.STORAGE)
             } finally { writing = false }
@@ -59,7 +60,7 @@ internal class ArchiveSession(
             try {
                 withContext(Dispatchers.IO) { store.write(next) }
                 connection = next
-                state.value = ArchiveState(next != null, selected = keepSelection,
+                state.value = ArchiveState(next != null, requireVpn = next?.requireVpn == true, selected = keepSelection,
                     status = if (next == null) status else Status.READY, until = until)
             } catch (_: Exception) {
                 state.value = ArchiveState(status = Status.STORAGE, until = until)
@@ -107,7 +108,7 @@ internal class ArchiveSession(
                 if (status == Status.AUTH) {
                     configure(null, Status.AUTH)
                 } else {
-                    val offline = status == Status.NETWORK || status == Status.UNAVAILABLE
+                    val offline = status in setOf(Status.NETWORK, Status.UNAVAILABLE, Status.VPN)
                     state.value = state.value.copy(status = status, until = (e as? Problem)?.until,
                         result = if (offline) cache[window] else null)
                 }
@@ -117,5 +118,5 @@ internal class ArchiveSession(
 }
 
 internal class ArchiveViewModel(application: Application) : AndroidViewModel(application) {
-    val session = ArchiveSession(viewModelScope, ArchiveStore(application), ArchiveClient()::load)
+    val session = ArchiveSession(viewModelScope, ArchiveStore(application), ArchiveClient(currentVpn = OwnerVpn(application)::current)::load)
 }

@@ -10,11 +10,11 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 
-internal class Connection(origin: String, val token: String, timezone: String) {
+internal class Connection(origin: String, val token: String, timezone: String, val requireVpn: Boolean = false) {
     val url: HttpUrl
     val zone: ZoneId
     init {
-        require(origin.length <= 512 && origin.matches(Regex("https://[a-zA-Z0-9.:-]+/?")))
+        require(origin.length <= 512 && origin.matches(Regex("""https://(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+])(?::[0-9]+)?/?""")))
         url = origin.toHttpUrl()
         require(url.isHttps && url.host.isNotEmpty() && url.encodedPath == "/")
         require(token.length in 1..4096 && token.matches(Regex("[A-Za-z0-9._~+/-]+=*")))
@@ -23,7 +23,7 @@ internal class Connection(origin: String, val token: String, timezone: String) {
     }
 }
 
-internal enum class Status { OFF, READY, BUSY, OK, AUTH, NETWORK, UNAVAILABLE, INVALID, LIMITED, STORAGE, INPUT }
+internal enum class Status { OFF, READY, BUSY, OK, AUTH, NETWORK, UNAVAILABLE, INVALID, LIMITED, STORAGE, VPN }
 internal class Problem(val status: Status, val until: Instant? = null) : Exception()
 
 private fun retryAfter(header: String?): Instant {
@@ -34,19 +34,28 @@ private fun retryAfter(header: String?): Instant {
         .getOrDefault(now.plusSeconds(60))
 }
 
-internal class ArchiveClient(builder: OkHttpClient.Builder = OkHttpClient.Builder()) {
+internal class ArchiveClient(
+    builder: OkHttpClient.Builder = OkHttpClient.Builder(),
+    private val currentVpn: () -> ArchiveVpn? = { null },
+) {
     private val http = builder.followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(25, TimeUnit.SECONDS)
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
 
     suspend fun load(connection: Connection, window: Window, test: Boolean): Archive {
         require(connection.zone == window.zone && window.end < LocalDate.now(connection.zone))
+        if (!connection.requireVpn) return read(http, connection, window, test)
+        val vpn = currentVpn() ?: throw Problem(Status.VPN)
+        return withArchiveVpn(http, vpn, connection.url.host) { read(it, connection, window, test) }
+    }
+
+    private suspend fun read(http: OkHttpClient, connection: Connection, window: Window, test: Boolean): Archive {
         var unsupported: Set<String>? = null
         if (test) {
             // The live snapshot can be unavailable while durable history is readable.
             try {
                 val url = connection.url.newBuilder().addPathSegments("v1/capabilities").build()
-                val flags = JSONObject(get(connection, url))
+                val flags = JSONObject(get(http, connection, url))
                 require(flags.length() > 0 && flags.keys().asSequence().all { flags.get(it) is Boolean })
                 unsupported = setOf("sleep_seconds", "hrv_ms", "rhr_bpm").filterTo(mutableSetOf()) {
                     flags.opt(it) == false
@@ -58,10 +67,10 @@ internal class ArchiveClient(builder: OkHttpClient.Builder = OkHttpClient.Builde
         val url = connection.url.newBuilder().addPathSegments("v1/history/summaries/${window.days}")
             .addQueryParameter("end_date", window.end.toString())
             .addQueryParameter("timezone", window.zone.id).build()
-        return parseArchive(get(connection, url), window).copy(unsupportedLive = unsupported)
+        return parseArchive(get(http, connection, url), window).copy(unsupportedLive = unsupported)
     }
 
-    private suspend fun get(c: Connection, url: HttpUrl): String = suspendCancellableCoroutine { continuation ->
+    private suspend fun get(http: OkHttpClient, c: Connection, url: HttpUrl): String = suspendCancellableCoroutine { continuation ->
         require(url.scheme == c.url.scheme && url.host == c.url.host && url.port == c.url.port)
         val call = http.newCall(Request.Builder().url(url).header("Authorization", "Bearer ${c.token}").build())
         continuation.invokeOnCancellation { call.cancel() }

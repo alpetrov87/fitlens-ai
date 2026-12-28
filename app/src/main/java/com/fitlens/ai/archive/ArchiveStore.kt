@@ -29,7 +29,8 @@ internal class ArchiveStore(context: Context) : Credentials {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, store.getKey(alias, null), GCMParameterSpec(128, bytes, 0, 12))
         val data = JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
-        return Connection(data.getString("origin"), data.getString("token"), data.getString("zone"))
+        return Connection(data.getString("origin"), data.getString("token"), data.getString("zone"),
+            data.optBoolean("requireVpn", true))
     }
 
     override fun write(connection: Connection?) {
@@ -45,7 +46,7 @@ internal class ArchiveStore(context: Context) : Credentials {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val data = JSONObject().put("origin", connection.url.toString()).put("token", connection.token)
-            .put("zone", connection.zone.id).toString().toByteArray()
+            .put("zone", connection.zone.id).put("requireVpn", connection.requireVpn).toString().toByteArray()
         val output = file.startWrite()
         try {
             output.write(cipher.iv)

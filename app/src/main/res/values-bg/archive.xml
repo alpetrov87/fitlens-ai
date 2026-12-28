@@ -4,7 +4,11 @@
     <string name="archive_retry">Опитайте след %1$s</string>
     <string name="archive_change">За смяна на услугата, часовата зона или токена прекъснете връзката. Изтриват се само връзката и кешът на архива.</string>
     <string name="archive_test">Проверка на връзката</string>
-    <string name="archive_hint">История по избор за тренировъчния баланс и отчетите. Включете VPN. Въведете частен HTTPS адрес без път и отделен токен само за четене. Кешът се пази до края на процеса.</string>
+    <string name="archive_vpn">Изисквай VPN</string>
+    <string name="archive_https">Обикновен HTTPS</string>
+    <string name="archive_vpn_settings">Настройки на VPN</string>
+    <string name="archive_vpn_hint">Свържете вашата VPN. Разрешете com.fitlens.ai и насочете трафика към сървъра през VPN. При име на хост осигурете и маршрут до DNS на VPN. Няма директна връзка при прекъсване.</string>
+    <string name="archive_hint">Обикновеният HTTPS може да използва Wi-Fi или мобилни данни без VPN.</string>
     <string name="archive_origin">HTTPS адрес</string>
     <string name="archive_token">Токен за четене</string>
     <string name="archive_zone">Часова зона на архива</string>
@@ -35,6 +39,7 @@
         <item>Невалиден отговор или ограничена заявка</item>
         <item>Лимит на заявките</item>
         <item>Защитеното хранилище е недостъпно</item>
+        <item>Свържете VPN с маршрут до сървъра и обновете отново.</item>
     </string-array>
     <string-array name="archive_units">
         <item>мин</item>

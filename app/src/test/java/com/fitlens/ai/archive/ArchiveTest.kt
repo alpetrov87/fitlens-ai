@@ -12,6 +12,10 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.*
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
+import okhttp3.mockwebserver.SocketPolicy
 
 class ArchiveTest {
     private val zone = ZoneId.of("Europe/Sofia")
@@ -112,6 +116,66 @@ class ArchiveTest {
         }
     }
 
+    private class SyntheticVpn : ArchiveVpn {
+        var routed = false
+        var online = true
+        var lookups = 0
+        var socketSelections = 0
+        var lost: (() -> Unit)? = null
+        override val sockets: SocketFactory get() {
+            socketSelections++
+            return SocketFactory.getDefault()
+        }
+        override fun resolve(host: String): List<InetAddress> {
+            check(host == "archive.invalid")
+            lookups++
+            return listOf(InetAddress.getByName("127.0.0.1"))
+        }
+        override fun usable(destination: InetAddress?) = online && (destination == null || routed)
+        override fun watch(lost: () -> Unit): AutoCloseable {
+            this.lost = lost
+            return AutoCloseable { this.lost = null }
+        }
+    }
+
+    @Test fun vpnRequiredNeverFallsBack() = runBlocking {
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("archive.invalid").build()
+        val serverTls = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val trust = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val vpn = SyntheticVpn()
+        var active: ArchiveVpn? = null
+        val client = ArchiveClient(OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)) { active }
+        MockWebServer().use { server ->
+            server.useHttps(serverTls.sslSocketFactory(), false)
+            server.start()
+            val connection = Connection("https://archive.invalid:${server.port}", "synthetic", zone.id, requireVpn = true)
+            val w = Window(7, end, zone)
+            suspend fun denied(): Status {
+                val failure = runCatching { client.load(connection, w, false) }.exceptionOrNull()
+                return (failure as Problem).status
+            }
+            assertEquals(Status.VPN, denied())
+            active = vpn
+            assertEquals(Status.VPN, denied())
+            assertEquals(0, server.requestCount)
+            assertNull(vpn.lost)
+            vpn.routed = true
+            server.enqueue(MockResponse().setBody(fixture(w, 3).toString()))
+            assertEquals(3, client.load(connection, w, false).activities)
+            assertEquals("Bearer synthetic", server.takeRequest().getHeader("Authorization"))
+            assertTrue(vpn.lookups >= 2 && vpn.socketSelections >= 2)
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { denied() }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            vpn.online = false
+            vpn.lost!!.invoke()
+            assertEquals(Status.VPN, withTimeout(5000) { pending.await() })
+            assertNull(vpn.lost)
+            assertEquals(Status.VPN, denied())
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test fun originValidation() {
         listOf("http://demo.invalid", "https://user@demo.invalid", "https://demo.invalid/path",
             "https://demo.invalid?x", "https://demo.invalid#x").forEach {
@@ -148,6 +212,9 @@ class ArchiveTest {
         val good = ready().result
         assertNotNull(good)
         assertEquals(1, calls)
+        failure = Status.VPN
+        session.refresh()
+        assertSame(good, ready().result)
         failure = Status.UNAVAILABLE
         session.refresh()
         assertSame(good, ready().result)

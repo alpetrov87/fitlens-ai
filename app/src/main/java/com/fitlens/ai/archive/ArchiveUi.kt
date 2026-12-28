@@ -1,6 +1,9 @@
 package com.fitlens.ai.archive
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,7 +27,20 @@ private fun Instant.display() = runCatching {
 
 @Composable
 private fun StatusLine(state: ArchiveState) {
+    if (state.configured) {
+        Text(stringResource(if (state.requireVpn) R.string.archive_vpn else R.string.archive_https))
+    }
     Text(stringArrayResource(R.array.archive_status)[state.status.ordinal])
+    if (state.status == Status.VPN || state.requireVpn && state.status == Status.NETWORK) {
+        val context = LocalContext.current
+        TextButton(onClick = {
+            try {
+                context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+            } catch (_: android.content.ActivityNotFoundException) {
+                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        }) { Text(stringResource(R.string.archive_vpn_settings)) }
+    }
     state.last?.let { Text(stringResource(R.string.archive_last, it.display())) }
     state.until?.takeIf { it > Instant.now() }?.let { Text(stringResource(R.string.archive_retry, it.display())) }
     if (state.status == Status.BUSY) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -34,6 +50,7 @@ private fun StatusLine(state: ArchiveState) {
 internal fun ArchiveSettings() {
     val session = viewModel<ArchiveViewModel>().session
     val state by session.state.collectAsStateWithLifecycle()
+    var requireVpn by remember { mutableStateOf(true) }
     var origin by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var zone by remember { mutableStateOf("Europe/Sofia") }
@@ -48,7 +65,10 @@ internal fun ArchiveSettings() {
                     Text(stringResource(R.string.archive_test))
                 }
             } else if (state.status != Status.BUSY) {
-                Text(stringResource(R.string.archive_hint))
+                PeriodSelector(listOf(true, false), requireVpn, {
+                    stringResource(if (it) R.string.archive_vpn else R.string.archive_https)
+                }) { requireVpn = it }
+                Text(stringResource(if (requireVpn) R.string.archive_vpn_hint else R.string.archive_hint))
                 OutlinedTextField(origin, { if (it.length <= 512) origin = it }, singleLine = true,
                     label = { Text(stringResource(R.string.archive_origin)) })
                 OutlinedTextField(token, { if (it.length <= 4096) token = it }, singleLine = true,
@@ -59,7 +79,7 @@ internal fun ArchiveSettings() {
                     label = { Text(stringResource(R.string.archive_zone)) })
                 if (invalid) Text(stringResource(R.string.archive_bad), color = MaterialTheme.colorScheme.error)
                 Button(onClick = {
-                    val next = runCatching { Connection(origin.trim(), token.trim(), zone.trim()) }.getOrNull()
+                    val next = runCatching { Connection(origin.trim(), token.trim(), zone.trim(), requireVpn) }.getOrNull()
                     invalid = next == null
                     if (next != null) {
                         origin = ""

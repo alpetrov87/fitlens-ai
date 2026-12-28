@@ -4,7 +4,11 @@
     <string name="archive_retry">Retry after %1$s</string>
     <string name="archive_change">Disconnect before changing the service, time zone or token. Only this archive connection and cache will be removed.</string>
     <string name="archive_test">Test connection</string>
-    <string name="archive_hint">Optional history for training balance and reports. Connect your VPN first. Use a private HTTPS origin without a path and a separate read-only token. Cached results last until the app process ends.</string>
+    <string name="archive_vpn">Existing VPN required</string>
+    <string name="archive_https">Normal HTTPS</string>
+    <string name="archive_vpn_settings">Open VPN settings</string>
+    <string name="archive_vpn_hint">Connect your own VPN. Allow com.fitlens.ai and route the backend through it. For hostnames, route the VPN resolver too. No direct fallback.</string>
+    <string name="archive_hint">Normal HTTPS may use Wi-Fi or mobile data without a VPN.</string>
     <string name="archive_origin">HTTPS origin</string>
     <string name="archive_token">Reader token</string>
     <string name="archive_zone">Archive time zone</string>
@@ -35,6 +39,7 @@
         <item>Invalid archive response or restricted request</item>
         <item>Rate limited</item>
         <item>Secure storage unavailable</item>
+        <item>Connect a VPN with a route to the backend, then refresh.</item>
     </string-array>
     <string-array name="archive_units">
         <item>min</item>
