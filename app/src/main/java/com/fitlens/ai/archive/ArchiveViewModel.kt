@@ -1,0 +1,116 @@
+package com.fitlens.ai.archive
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.time.Instant
+import java.time.LocalDate
+
+internal data class Retrieved(val data: Archive, val at: Instant)
+internal data class ArchiveState(
+    val configured: Boolean = false,
+    val selected: Boolean = false,
+    val days: Int = 7,
+    val status: Status = Status.OFF,
+    val result: Retrieved? = null,
+    val last: Instant? = null,
+    val until: Instant? = null,
+)
+
+// Main-thread ownership. Replacing the session discards the entire generation of cache keys.
+internal class ArchiveSession(
+    private val scope: CoroutineScope,
+    private val store: Credentials,
+    private val load: suspend (Connection, Window, Boolean) -> Archive,
+) {
+    val state = MutableStateFlow(ArchiveState(status = Status.BUSY))
+    private var connection: Connection? = null
+    private var request: Job? = null
+    private var generation = 0L
+    private val cache = mutableMapOf<Window, Retrieved>()
+    private var writing = true
+
+    init {
+        scope.launch {
+            try {
+                connection = withContext(Dispatchers.IO) { store.read() }
+                state.value = if (connection == null) ArchiveState() else ArchiveState(true, status = Status.READY)
+            } catch (_: Exception) {
+                state.value = ArchiveState(status = Status.STORAGE)
+            } finally { writing = false }
+        }
+    }
+
+    fun configure(next: Connection?, status: Status = Status.OFF) {
+        if (writing) return
+        writing = true
+        generation++
+        request?.cancel()
+        connection = null
+        cache.clear()
+        val until = state.value.until
+        state.value = ArchiveState(status = Status.BUSY, until = until)
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { store.write(next) }
+                connection = next
+                state.value = ArchiveState(next != null, status = if (next == null) status else Status.READY, until = until)
+            } catch (_: Exception) {
+                state.value = ArchiveState(status = Status.STORAGE, until = until)
+            } finally { writing = false }
+            if (connection != null) refresh(test = true)
+        }
+    }
+
+    fun select(enabled: Boolean) {
+        if (connection == null) return
+        state.value = state.value.copy(selected = enabled)
+        if (enabled && state.value.result == null && state.value.status != Status.BUSY) refresh()
+    }
+
+    fun refresh(days: Int = state.value.days, test: Boolean = false) {
+        val c = connection ?: return
+        val old = state.value
+        if (old.until?.isAfter(Instant.now()) == true) {
+            state.value = old.copy(status = Status.LIMITED, result = null)
+            return
+        }
+        if (old.status == Status.BUSY && old.days == days) return
+        request?.cancel()
+        val ticket = ++generation
+        val window = Window(days, LocalDate.now(c.zone).minusDays(1), c.zone)
+        state.value = old.copy(days = days, status = Status.BUSY, result = null, until = null)
+        request = scope.launch {
+            try {
+                val data = withContext(Dispatchers.IO) { load(c, window, test) }
+                if (ticket != generation) return@launch
+                val result = Retrieved(data, Instant.now())
+                cache.keys.removeAll { it.end != window.end }
+                cache[window] = result
+                state.value = state.value.copy(status = Status.OK, result = result, last = result.at)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (ticket != generation) return@launch
+                val status = when (e) {
+                    is Problem -> e.status
+                    is java.io.IOException -> Status.NETWORK
+                    else -> Status.INVALID
+                }
+                if (status == Status.AUTH) {
+                    configure(null, Status.AUTH)
+                } else {
+                    val offline = status == Status.NETWORK || status == Status.UNAVAILABLE
+                    state.value = state.value.copy(status = status, until = (e as? Problem)?.until,
+                        result = if (offline) cache[window] else null)
+                }
+            }
+        }
+    }
+}
+
+internal class ArchiveViewModel(application: Application) : AndroidViewModel(application) {
+    val session = ArchiveSession(viewModelScope, ArchiveStore(application), ArchiveClient()::load)
+}

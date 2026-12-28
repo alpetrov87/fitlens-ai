@@ -1,0 +1,75 @@
+<resources>
+    <string name="archive_name">bAIr Backend</string>
+    <string name="archive_last">Последно получаване · %1$s</string>
+    <string name="archive_retry">Опитайте след %1$s</string>
+    <string name="archive_change">За смяна на услугата, часовата зона или токена прекъснете връзката. Изтриват се само връзката и кешът на архива.</string>
+    <string name="archive_test">Проверка на връзката</string>
+    <string name="archive_hint">История по избор за тренировъчния баланс и отчетите. Включете VPN. Въведете частен HTTPS адрес без път и отделен токен само за четене. Кешът се пази до края на процеса.</string>
+    <string name="archive_origin">HTTPS адрес</string>
+    <string name="archive_token">Токен за четене</string>
+    <string name="archive_zone">Часова зона на архива</string>
+    <string name="archive_bad">Проверете HTTPS адреса, токена и часовата зона.</string>
+    <string name="archive_connect">Свързване и проверка</string>
+    <string name="archive_disconnect">Изключване на архива</string>
+    <string name="archive_unknown">Неизвестно</string>
+    <string name="archive_header">Архив bAIr · исторически данни (неактуални) · %1$s – %2$s · %3$s</string>
+    <string name="archive_coverage">Активности %1$d/%3$d дни · Здраве %2$d/%3$d дни</string>
+    <string name="archive_empty">Без покритие</string>
+    <string name="archive_partial">Частично</string>
+    <string name="archive_complete">Пълно</string>
+    <string name="archive_evidence">Последно извличане от източника %1$s · Получено %2$s</string>
+    <string name="archive_offline">Офлайн · стар кеширан резултат</string>
+    <string name="archive_samples">Валидни / общо проби. Липсите може да включват неподдържани показатели.</string>
+    <string name="archive_local">Локално</string>
+    <string name="archive_days">%1$d дни</string>
+    <string name="archive_refresh">Обнови архива</string>
+    <string name="archive_context">Следва локален контекст (Garmin, план, състезания и хранене). За историческите суми използвай архива по-горе. Не събирай припокриващи се записи.</string>
+    <string-array name="archive_status">
+        <item>Няма връзка</item>
+        <item>Настроено</item>
+        <item>Свързване…</item>
+        <item>Свързано</item>
+        <item>Изтекъл токен или отказан достъп. Свържете се отново.</item>
+        <item>Няма мрежа. Проверете VPN.</item>
+        <item>Архивът временно е недостъпен</item>
+        <item>Невалиден отговор или ограничена заявка</item>
+        <item>Лимит на заявките</item>
+        <item>Защитеното хранилище е недостъпно</item>
+    </string-array>
+    <string-array name="archive_units">
+        <item>мин</item>
+        <item>км</item>
+        <item>м</item>
+        <item>ч</item>
+        <item>мс</item>
+        <item>уд/мин</item>
+    </string-array>
+    <string-array name="archive_labels">
+        <item>Време по таймер</item>
+        <item>Разстояние</item>
+        <item>Изкачване</item>
+        <item>Сън</item>
+        <item>HRV</item>
+        <item>Пулс в покой</item>
+        <item>Активности</item>
+        <item>Общо</item>
+    </string-array>
+    <string-array name="archive_sports">
+        <item>Бягане</item>
+        <item>Планинско бягане</item>
+        <item>Колоездене</item>
+        <item>Планинско колоездене</item>
+        <item>Плуване</item>
+        <item>Басейн</item>
+        <item>Открити води</item>
+        <item>Ходене</item>
+        <item>Преход</item>
+        <item>Силова</item>
+        <item>HIIT</item>
+        <item>Мобилност</item>
+        <item>Алпийски ски</item>
+        <item>Ски туринг</item>
+        <item>Друг</item>
+        <item>Неизвестен спорт</item>
+    </string-array>
+</resources>

@@ -1,0 +1,162 @@
+package com.fitlens.ai.archive
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.*
+
+class ArchiveTest {
+    private val zone = ZoneId.of("Europe/Sofia")
+    private val end = LocalDate.of(2025, 3, 30)
+    private fun fixture(w: Window, n: Int, version: Int = 1): JSONObject {
+        val dates = (0 until n).map { w.end.minusDays(it.toLong()) }.reversed()
+        val coverage = JSONObject().put("coverage", if (n == w.days) "complete" else "partial")
+            .put("covered_dates", JSONArray(dates.map { it.toString() }))
+        fun measure(samples: Int, valid: Int = 0) = JSONObject()
+            .put("value", if (valid == 0) JSONObject.NULL else 0)
+            .put("valid_samples", valid).put("missing_samples", samples - valid)
+            .put("freshness", if (valid == 0) "unknown" else "stale")
+        val count = if (n == 0) 0 else 1
+        val totals = JSONObject().put("activity_count", if (n == 0) JSONObject.NULL else 1)
+            .put("count_freshness", if (n == 0) "unknown" else "stale")
+            .put("distance_m", measure(count, count)).put("timer_seconds", measure(count))
+            .put("elevation_gain_m", measure(count))
+        val summary = JSONObject().put("days", w.days).put("start_date", w.start.toString())
+            .put("end_date", w.end.toString()).put("timezone", zone.id).put("current_day_incomplete", false)
+            .put("algorithm", "training-v1").put("source", "derived")
+            .put("computed_at", "${w.end.plusDays(1)}T12:00:00Z")
+            .put("wellness_coverage", coverage).put("activity_coverage", coverage)
+            .put("overall", totals).put("by_sport", JSONObject().apply { if (n > 0) put("run", totals) })
+            .put("mean_sleep_seconds", measure(n)).put("mean_hrv_ms", measure(n)).put("mean_rhr_bpm", measure(n))
+        val evidence = JSONArray()
+        dates.forEach { date ->
+            val day = if (version == 1) date.plusDays(1) else w.end.plusDays(1)
+            evidence.put(JSONObject().put("date", date.toString()).put("fetched_at", "${day}T08:00:00Z").apply {
+                if (version == 2) put("kind", "backfill").put("first_day", date.toString()).put("last_day", date.toString())
+            })
+        }
+        return JSONObject().put("source", "archive").put("version", version).put("summary", summary).put("evidence", evidence)
+    }
+
+    @Test fun versionsCoverageAndMeasuredZero() {
+        for (days in listOf(7, 28, 90)) for (version in 1..2) for (n in listOf(0, 3, days)) {
+            val w = Window(days, end, zone)
+            val a = parseArchive(fixture(w, n, version).toString(), w)
+            assertEquals(n, a.activities)
+            assertEquals(n, a.wellness)
+            assertNull(a.overall.timer.value)
+            if (n > 0) assertEquals(0.0, a.groups.getValue("run").distance.value!!, 0.0)
+            else assertNull(a.overall.count)
+        }
+    }
+
+    @Test fun malformedResponses() {
+        val w = Window(28, end, zone)
+        fun reject(change: (JSONObject) -> Unit) {
+            val body = fixture(w, 7, 2).also(change).toString()
+            assertThrows(Exception::class.java) { parseArchive(body, w) }
+        }
+        reject { it.put("version", 3) }
+        reject { it.getJSONObject("summary").put("start_date", "2025-02-31") }
+        reject { it.getJSONObject("summary").getJSONObject("by_sport").put("flying", JSONObject()) }
+        reject { it.getJSONObject("summary").getJSONObject("overall").getJSONObject("distance_m").put("unit", "km") }
+        reject { it.getJSONArray("evidence").getJSONObject(0).put("kind", "rolling") }
+        reject { it.getJSONArray("evidence").remove(0) }
+        reject { it.getJSONObject("summary").getJSONObject("activity_coverage").put("coverage", "complete") }
+        reject { it.getJSONObject("summary").getJSONObject("mean_hrv_ms").put("value", "NaN") }
+    }
+
+    @Test fun httpsReadOnlyAndErrors() = runBlocking {
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val serverTls = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val client = ArchiveClient(OkHttpClient.Builder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager))
+        MockWebServer().use { server ->
+            server.useHttps(serverTls.sslSocketFactory(), false)
+            server.start()
+            val connection = Connection("https://localhost:${server.port}", "synthetic", zone.id)
+            val w = Window(7, end, zone)
+            server.enqueue(MockResponse().setBody("""{"sleep":false}"""))
+            server.enqueue(MockResponse().setBody(fixture(w, 3).toString()))
+            assertEquals(3, client.load(connection, w, true).activities)
+            assertEquals("/v1/capabilities", server.takeRequest().path)
+            assertEquals("/v1/history/summaries/7?end_date=$end&timezone=Europe%2FSofia", server.takeRequest().path)
+            for ((code, status) in mapOf(302 to Status.INVALID, 401 to Status.AUTH, 403 to Status.AUTH,
+                429 to Status.LIMITED, 503 to Status.UNAVAILABLE)) {
+                server.enqueue(MockResponse().setResponseCode(code).setHeader("Location", "/elsewhere")
+                    .setHeader("Retry-After", "90"))
+                val error = runCatching { client.load(connection, w, false) }.exceptionOrNull() as Problem
+                assertEquals(status, error.status)
+                if (code == 429) assertTrue(error.until!! > Instant.now().plusSeconds(60))
+                val request = server.takeRequest()
+                assertEquals("GET", request.method)
+                assertEquals("Bearer synthetic", request.getHeader("Authorization"))
+                assertTrue(request.path!!.startsWith("/v1/history/summaries/"))
+            }
+            assertEquals(7, server.requestCount)
+        }
+    }
+
+    @Test fun originValidation() {
+        listOf("http://demo.invalid", "https://user@demo.invalid", "https://demo.invalid/path",
+            "https://demo.invalid?x", "https://demo.invalid#x").forEach {
+            assertThrows(Exception::class.java) { Connection(it, "synthetic", zone.id) }
+        }
+        assertThrows(Exception::class.java) { Connection("https://demo.invalid", "bad\nheader", zone.id) }
+    }
+
+    @Test fun cacheCancellationAndAccountIsolation() = runBlocking {
+        val first = Connection("https://one.invalid", "first", zone.id)
+        val second = Connection("https://two.invalid", "second", zone.id)
+        var saved: Connection? = first
+        val credentials = object : Credentials {
+            override fun read() = saved
+            override fun write(connection: Connection?) { saved = connection }
+        }
+        var failure: Status? = null
+        var calls = 0
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val session = ArchiveSession(this, credentials) { _, window, _ ->
+            calls++
+            if (window.days == 90) {
+                started.complete(Unit)
+                try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            }
+            failure?.let { throw Problem(it) }
+            parseArchive(fixture(window, 3).toString(), window)
+        }
+        suspend fun ready() = withTimeout(5000) { session.state.first { it.status != Status.BUSY } }
+        ready()
+        session.select(true)
+        session.refresh()
+        val good = ready().result
+        assertNotNull(good)
+        assertEquals(1, calls)
+        failure = Status.UNAVAILABLE
+        session.refresh()
+        assertSame(good, ready().result)
+        session.refresh(28)
+        assertNull(ready().result)
+        session.refresh(90)
+        withTimeout(5000) { started.await() }
+        session.configure(second)
+        withTimeout(5000) { cancelled.await() }
+        assertNull(ready().result)
+        assertSame(second, saved)
+        failure = Status.AUTH
+        session.refresh()
+        assertEquals(Status.AUTH, ready().status)
+        assertNull(saved)
+        session.configure(null)
+        assertFalse(ready().configured)
+    }
+}

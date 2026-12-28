@@ -1,0 +1,75 @@
+<resources>
+    <string name="archive_name">bAIr Backend</string>
+    <string name="archive_last">Last retrieval · %1$s</string>
+    <string name="archive_retry">Retry after %1$s</string>
+    <string name="archive_change">Disconnect before changing the service, time zone or token. Only this archive connection and cache will be removed.</string>
+    <string name="archive_test">Test connection</string>
+    <string name="archive_hint">Optional history for training balance and reports. Connect your VPN first. Use a private HTTPS origin without a path and a separate read-only token. Cached results last until the app process ends.</string>
+    <string name="archive_origin">HTTPS origin</string>
+    <string name="archive_token">Reader token</string>
+    <string name="archive_zone">Archive time zone</string>
+    <string name="archive_bad">Check the HTTPS origin, token and time zone.</string>
+    <string name="archive_connect">Connect and test</string>
+    <string name="archive_disconnect">Disconnect archive</string>
+    <string name="archive_unknown">Unknown</string>
+    <string name="archive_header">bAIr archive · historical (stale) · %1$s – %2$s · %3$s</string>
+    <string name="archive_coverage">Activities %1$d/%3$d days · Wellness %2$d/%3$d days</string>
+    <string name="archive_empty">No coverage</string>
+    <string name="archive_partial">Partial</string>
+    <string name="archive_complete">Complete</string>
+    <string name="archive_evidence">Latest source fetch %1$s · Retrieved %2$s</string>
+    <string name="archive_offline">Offline · older cached result</string>
+    <string name="archive_samples">Valid / total samples. Missing values may include unsupported metrics.</string>
+    <string name="archive_local">Local</string>
+    <string name="archive_days">%1$d days</string>
+    <string name="archive_refresh">Refresh archive</string>
+    <string name="archive_context">Local context follows (Garmin, plan, races and nutrition). Use the archive above for historical totals. Do not add overlapping records.</string>
+    <string-array name="archive_status">
+        <item>Disconnected</item>
+        <item>Configured</item>
+        <item>Connecting…</item>
+        <item>Connected</item>
+        <item>Token expired or access denied. Reconnect.</item>
+        <item>Network unavailable. Check VPN.</item>
+        <item>Archive temporarily unavailable</item>
+        <item>Invalid archive response or restricted request</item>
+        <item>Rate limited</item>
+        <item>Secure storage unavailable</item>
+    </string-array>
+    <string-array name="archive_units">
+        <item>min</item>
+        <item>km</item>
+        <item>m</item>
+        <item>h</item>
+        <item>ms</item>
+        <item>bpm</item>
+    </string-array>
+    <string-array name="archive_labels">
+        <item>Timer</item>
+        <item>Distance</item>
+        <item>Ascent</item>
+        <item>Sleep</item>
+        <item>HRV</item>
+        <item>RHR</item>
+        <item>Activities</item>
+        <item>Overall</item>
+    </string-array>
+    <string-array name="archive_sports">
+        <item>Run</item>
+        <item>Trail run</item>
+        <item>Ride</item>
+        <item>MTB</item>
+        <item>Swim</item>
+        <item>Pool swim</item>
+        <item>Open water</item>
+        <item>Walk</item>
+        <item>Hike</item>
+        <item>Strength</item>
+        <item>HIIT</item>
+        <item>Mobility</item>
+        <item>Alpine ski</item>
+        <item>Ski touring</item>
+        <item>Other</item>
+        <item>Unknown sport</item>
+    </string-array>
+</resources>

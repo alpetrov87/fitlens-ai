@@ -58,7 +58,7 @@ fun DashboardScreen(
     onDisconnectGarmin: () -> Unit = {},
     onSyncHistory: () -> Unit = {},
     onSyncWinterHistory: () -> Unit = {},
-    onPrepareChatGptReport: (CalendarEvent?) -> Unit = {},
+    onPrepareChatGptReport: (CalendarEvent?, Boolean) -> Unit = { _, _ -> },
     onOpenChatGpt: (String) -> Unit = {},
     onDismissShareReport: () -> Unit = {},
     onRefresh: () -> Unit,
@@ -170,7 +170,7 @@ private fun HomeScreen(
     state: DashboardState, connected: Boolean, busy: Boolean, events: List<CalendarEvent>,
     onSync: () -> Unit, onRefresh: () -> Unit, onSettings: () -> Unit, onCalendar: () -> Unit,
     historyBusy: Boolean, reportBusy: Boolean, shareReport: String?,
-    onPrepareReport: (CalendarEvent?) -> Unit, onOpenChatGpt: (String) -> Unit, onDismissShareReport: () -> Unit, onMfp: () -> Unit, onWinter: () -> Unit, onWeeklyPlan: () -> Unit,
+    onPrepareReport: (CalendarEvent?, Boolean) -> Unit, onOpenChatGpt: (String) -> Unit, onDismissShareReport: () -> Unit, onMfp: () -> Unit, onWinter: () -> Unit, onWeeklyPlan: () -> Unit,
 ) {
     var showGarminNutrition by rememberSaveable { mutableStateOf(false) }
     var eventMenu by remember { mutableStateOf(false) }
@@ -247,9 +247,10 @@ private fun HomeScreen(
             }
             TextButton(onClick = onCalendar) { Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_022)) }
         }
+        val archive = com.fitlens.ai.archive.ArchivePanel()
         InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_107), Icons.Default.AutoAwesome) {
             Text(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_108))
-            if (!connected) {
+            if (!connected && archive == null) {
                 Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_023))
                 OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_024)) }
             } else {
@@ -265,8 +266,8 @@ private fun HomeScreen(
                 }
                 Button(onClick = {
                     val event = events.firstOrNull { it.id == selectedEventId && it.date >= LocalDate.now().toString() }
-                    onPrepareReport(event)
-                }, enabled = !historyBusy && !reportBusy,
+                    onPrepareReport(event, archive != null)
+                }, enabled = !historyBusy && !reportBusy && archive != "",
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary,
                         contentColor = MaterialTheme.colorScheme.onSecondary), modifier = Modifier.fillMaxWidth()) {
                     if (reportBusy || historyBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
@@ -280,6 +281,7 @@ private fun HomeScreen(
         }
     }
     if (shareReport != null) {
+        val preview = com.fitlens.ai.archive.archivePrefix() + shareReport
         val projectContext = androidx.compose.ui.platform.LocalContext.current
         val projectUrl = ChatGptProjectStore(projectContext).load()
         var projectError by remember(shareReport) { mutableStateOf<String?>(null) }
@@ -292,7 +294,7 @@ private fun HomeScreen(
                     FilledTonalButton(onClick = {
                         try {
                             val clipboard = projectContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_114), shareReport))
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_114), preview))
                             projectContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(projectUrl)))
                             android.widget.Toast.makeText(projectContext, com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_115), android.widget.Toast.LENGTH_LONG).show()
                             onDismissShareReport()
@@ -301,9 +303,9 @@ private fun HomeScreen(
                     Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_028), style = MaterialTheme.typography.bodySmall)
                 }
                 projectError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Spacer(Modifier.height(12.dp)); Text(shareReport, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp)); Text(preview, style = MaterialTheme.typography.bodySmall)
             } },
-            confirmButton = { TextButton(onClick = { onOpenChatGpt(shareReport); onDismissShareReport() }) {
+            confirmButton = { TextButton(onClick = { onOpenChatGpt(preview); onDismissShareReport() }) {
                 Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp)); Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_029))
             } },
