@@ -72,4 +72,5 @@
         <item>Other</item>
         <item>Unknown sport</item>
     </string-array>
+    <string name="archive_unsupported">Unsupported in live data · %1$s. Archive values are independent.</string>
 </resources>

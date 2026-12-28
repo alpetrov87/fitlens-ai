@@ -72,4 +72,5 @@
         <item>Друг</item>
         <item>Неизвестен спорт</item>
     </string-array>
+    <string name="archive_unsupported">Неподдържани в текущите данни · %1$s. Архивните стойности са независими.</string>
 </resources>

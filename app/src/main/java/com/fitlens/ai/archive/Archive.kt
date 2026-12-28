@@ -20,6 +20,7 @@ internal data class Archive(
     val window: Window, val activities: Int, val wellness: Int, val latest: Instant?,
     val overall: Totals, val groups: Map<String, Totals>,
     val sleep: Measure, val hrv: Measure, val rhr: Measure,
+    val unsupportedLive: Set<String>? = null,
 )
 
 private fun JSONObject.integer(key: String) = (get(key) as Int).also { require(it >= 0) }

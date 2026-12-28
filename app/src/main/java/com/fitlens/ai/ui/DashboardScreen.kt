@@ -249,7 +249,7 @@ private fun HomeScreen(
         }
         val archive = com.fitlens.ai.archive.ArchivePanel()
         InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_107), Icons.Default.AutoAwesome) {
-            Text(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_108))
+            Text(stringResource(if (archive == null) R.string.extra_108 else R.string.archive_context))
             if (!connected && archive == null) {
                 Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_023))
                 OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_024)) }

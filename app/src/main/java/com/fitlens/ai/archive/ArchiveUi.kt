@@ -93,6 +93,10 @@ private fun summaryText(result: Retrieved, offline: Boolean): String {
     val evidence = stringResource(R.string.archive_evidence, a.latest?.toString() ?: unknown, result.at.display())
     val warning = if (offline) stringResource(R.string.archive_offline) else ""
     val samples = stringResource(R.string.archive_samples)
+    val unsupported = listOf("sleep_seconds", "hrv_ms", "rhr_bpm").mapIndexedNotNull { i, key ->
+        if (key in a.unsupportedLive.orEmpty()) labels[i + 3] else null
+    }
+    val notice = stringResource(R.string.archive_unsupported, unsupported.joinToString())
     fun format(m: Measure, index: Int, divisor: Double = 1.0): String {
         val value = m.value?.let { "%.2f".format(it / divisor) + " " + units[index] } ?: unknown
         return "${labels[index]} $value (${m.valid}/${m.valid + m.missing})"
@@ -105,6 +109,7 @@ private fun summaryText(result: Retrieved, offline: Boolean): String {
         appendLine("$quality · $coverage")
         appendLine(evidence)
         appendLine(samples)
+        if (unsupported.isNotEmpty()) appendLine(notice)
         appendLine(totals(labels[7], a.overall))
         a.groups.forEach { (key, row) -> appendLine(totals(names[sports.indexOf(key)], row)) }
         append(listOf(format(a.sleep, 3, 3600.0), format(a.hrv, 4), format(a.rhr, 5)).joinToString(" · "))
@@ -116,7 +121,16 @@ private fun summaryText(result: Retrieved, offline: Boolean): String {
 internal fun ArchivePanel(): String? {
     val session = viewModel<ArchiveViewModel>().session
     val state by session.state.collectAsStateWithLifecycle()
-    if (!state.configured) return null
+    if (!state.configured) {
+        if (state.status == Status.AUTH || state.selected) {
+            StatusLine(state)
+            if (state.selected) {
+                TextButton(onClick = { session.select(false) }) { Text(stringResource(R.string.archive_local)) }
+                return ""
+            }
+        }
+        return null
+    }
     PeriodSelector(listOf(false, true), state.selected, {
         stringResource(if (it) R.string.archive_name else R.string.archive_local)
     }) { session.select(it) }

@@ -8,7 +8,6 @@ import java.io.IOException
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal class Connection(origin: String, val token: String, timezone: String) {
@@ -42,15 +41,24 @@ internal class ArchiveClient(builder: OkHttpClient.Builder = OkHttpClient.Builde
 
     suspend fun load(connection: Connection, window: Window, test: Boolean): Archive {
         require(connection.zone == window.zone && window.end < LocalDate.now(connection.zone))
+        var unsupported: Set<String>? = null
         if (test) {
-            val flags = JSONObject(get(connection, connection.url.newBuilder().addPathSegments("v1/capabilities").build()))
-            // History has its own scope and no live capability flag.
-            require(flags.length() > 0 && flags.keys().asSequence().all { flags.get(it) is Boolean })
+            // The live snapshot can be unavailable while durable history is readable.
+            try {
+                val url = connection.url.newBuilder().addPathSegments("v1/capabilities").build()
+                val flags = JSONObject(get(connection, url))
+                require(flags.length() > 0 && flags.keys().asSequence().all { flags.get(it) is Boolean })
+                unsupported = setOf("sleep_seconds", "hrv_ms", "rhr_bpm").filterTo(mutableSetOf()) {
+                    flags.opt(it) == false
+                }
+            } catch (failure: Problem) {
+                if (failure.status != Status.UNAVAILABLE) throw failure
+            }
         }
         val url = connection.url.newBuilder().addPathSegments("v1/history/summaries/${window.days}")
             .addQueryParameter("end_date", window.end.toString())
             .addQueryParameter("timezone", window.zone.id).build()
-        return parseArchive(get(connection, url), window)
+        return parseArchive(get(connection, url), window).copy(unsupportedLive = unsupported)
     }
 
     private suspend fun get(c: Connection, url: HttpUrl): String = suspendCancellableCoroutine { continuation ->

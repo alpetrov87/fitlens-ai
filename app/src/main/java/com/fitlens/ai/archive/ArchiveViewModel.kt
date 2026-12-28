@@ -30,6 +30,7 @@ internal class ArchiveSession(
     private var request: Job? = null
     private var generation = 0L
     private val cache = mutableMapOf<Window, Retrieved>()
+    private var unsupportedLive: Set<String>? = null
     private var writing = true
 
     init {
@@ -50,13 +51,16 @@ internal class ArchiveSession(
         request?.cancel()
         connection = null
         cache.clear()
+        unsupportedLive = null
         val until = state.value.until
-        state.value = ArchiveState(status = Status.BUSY, until = until)
+        val keepSelection = status == Status.AUTH && state.value.selected
+        state.value = ArchiveState(selected = keepSelection, status = Status.BUSY, until = until)
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { store.write(next) }
                 connection = next
-                state.value = ArchiveState(next != null, status = if (next == null) status else Status.READY, until = until)
+                state.value = ArchiveState(next != null, selected = keepSelection,
+                    status = if (next == null) status else Status.READY, until = until)
             } catch (_: Exception) {
                 state.value = ArchiveState(status = Status.STORAGE, until = until)
             } finally { writing = false }
@@ -65,7 +69,7 @@ internal class ArchiveSession(
     }
 
     fun select(enabled: Boolean) {
-        if (connection == null) return
+        if (enabled && connection == null) return
         state.value = state.value.copy(selected = enabled)
         if (enabled && state.value.result == null && state.value.status != Status.BUSY) refresh()
     }
@@ -86,7 +90,8 @@ internal class ArchiveSession(
             try {
                 val data = withContext(Dispatchers.IO) { load(c, window, test) }
                 if (ticket != generation) return@launch
-                val result = Retrieved(data, Instant.now())
+                if (test) unsupportedLive = data.unsupportedLive
+                val result = Retrieved(data.copy(unsupportedLive = unsupportedLive), Instant.now())
                 cache.keys.removeAll { it.end != window.end }
                 cache[window] = result
                 state.value = state.value.copy(status = Status.OK, result = result, last = result.at)

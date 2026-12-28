@@ -84,11 +84,18 @@ class ArchiveTest {
             server.start()
             val connection = Connection("https://localhost:${server.port}", "synthetic", zone.id)
             val w = Window(7, end, zone)
-            server.enqueue(MockResponse().setBody("""{"sleep":false}"""))
+            server.enqueue(MockResponse().setBody("""{"sleep_seconds":false}"""))
             server.enqueue(MockResponse().setBody(fixture(w, 3).toString()))
-            assertEquals(3, client.load(connection, w, true).activities)
+            val partial = client.load(connection, w, true)
+            assertEquals(3, partial.activities)
+            assertEquals(setOf("sleep_seconds"), partial.unsupportedLive)
             assertEquals("/v1/capabilities", server.takeRequest().path)
             assertEquals("/v1/history/summaries/7?end_date=$end&timezone=Europe%2FSofia", server.takeRequest().path)
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setBody(fixture(w, 7, 2).toString()))
+            assertEquals(7, client.load(connection, w, true).activities)
+            assertEquals("/v1/capabilities", server.takeRequest().path)
+            assertTrue(server.takeRequest().path!!.startsWith("/v1/history/summaries/"))
             for ((code, status) in mapOf(302 to Status.INVALID, 401 to Status.AUTH, 403 to Status.AUTH,
                 429 to Status.LIMITED, 503 to Status.UNAVAILABLE)) {
                 server.enqueue(MockResponse().setResponseCode(code).setHeader("Location", "/elsewhere")
@@ -101,7 +108,7 @@ class ArchiveTest {
                 assertEquals("Bearer synthetic", request.getHeader("Authorization"))
                 assertTrue(request.path!!.startsWith("/v1/history/summaries/"))
             }
-            assertEquals(7, server.requestCount)
+            assertEquals(9, server.requestCount)
         }
     }
 
