@@ -1,6 +1,7 @@
 package com.fitlens.ai.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
@@ -74,7 +75,10 @@ internal fun SportDistribution(rows: List<Pair<String, Double?>>) {
     rows.forEachIndexed { index, (sport, duration) ->
         val value = duration?.let { "%.1f %s".format(it, unit) } ?: unknown
         val percent = shares[index]?.let { " · %.1f%%".format(it * 100) }.orEmpty()
-        Text("$sport · $value$percent", color = MaterialTheme.colorScheme.onSurface)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.padding(top = 6.dp).size(10.dp).background(colors[index % colors.size]))
+            Text("$sport · $value$percent", Modifier.weight(1f))
+        }
     }
     if (shares.any { it != null }) Text(stringResource(R.string.home_share_note), style = MaterialTheme.typography.bodySmall)
 }
