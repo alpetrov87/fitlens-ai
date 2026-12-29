@@ -42,13 +42,18 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
                 today = LocalDate.now().toString()
-                val result = withContext(Dispatchers.IO) {
+                val result = try { withContext(Dispatchers.IO) {
                     val user = context.getSharedPreferences("mfp_experiment", Context.MODE_PRIVATE)
                         .getString("username", store.account()).orEmpty().trim()
                     val recent = manager.getWorkInfosForUniqueWork(MfpSyncWorker.NAME).get().maxByOrNull {
                         it.tags.firstOrNull { tag -> tag.startsWith("mfp-start:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
                     }
                     Triple(user, store.days(user), recent)
+                } } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    delay(2000)
+                    continue
                 }
                 account = result.first
                 day = mfpHomeDay(result.second, today)

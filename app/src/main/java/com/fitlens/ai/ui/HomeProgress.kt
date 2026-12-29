@@ -31,7 +31,14 @@ internal fun rememberHomeSignals(vararg refresh: Any?): Signals? {
     val context = LocalContext.current.applicationContext
     var signals by remember { mutableStateOf<Signals?>(null) }
     LaunchedEffect(context, *refresh) {
-        signals = withContext(Dispatchers.IO) { loadSignals(context, LocalDate.now()) }
+        try {
+            signals = withContext(Dispatchers.IO) { loadSignals(context, LocalDate.now()) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Unreadable local snapshots are unavailable. Other Home sections remain usable.
+            signals = Signals()
+        }
     }
     return signals
 }
@@ -65,7 +72,7 @@ internal fun SportDistribution(rows: List<Pair<String, Double?>>) {
     val colors = MaterialTheme.colorScheme.run { listOf(primary, tertiary, secondary, outline, inversePrimary) }
     val unit = stringResource(R.string.insight_minutes)
     val unknown = stringResource(R.string.archive_unknown)
-    if (shares.any { it != null }) Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+    if (shares.any { it != null }) Canvas(Modifier.fillMaxWidth().height(16.dp)) {
         var offset = 0f
         shares.forEachIndexed { index, share ->
             val width = size.width * (share ?: 0.0).toFloat()
