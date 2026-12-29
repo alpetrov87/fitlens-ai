@@ -3,6 +3,7 @@ package com.fitlens.ai.archive
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
+import android.net.InetAddresses
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.RouteInfo
@@ -53,7 +54,11 @@ private class AndroidVpn(
     override fun resolve(host: String): List<InetAddress> {
         // Android may use the underlying network's resolver for a VPN without DNS.
         // Numeric origins need no DNS at all.
-        if (':' !in host && !host.matches(Regex("[0-9.]+"))) {
+        if (Build.VERSION.SDK_INT >= 29 && InetAddresses.isNumericAddress(host)) {
+            return listOf(InetAddresses.parseNumericAddress(host))
+        }
+        // Older versions require validated VPN DNS even for numeric origins.
+        run {
             val links = cm.getLinkProperties(network) ?: return emptyList()
             if (links.dnsServers.isEmpty() || !links.dnsServers.all { links.routesTo(it) }) return emptyList()
         }
@@ -73,9 +78,13 @@ private class AndroidVpn(
             }
             override fun onLinkPropertiesChanged(network: Network, links: LinkProperties) {
                 // Invalidate outstanding calls if the VPN changes routes mid-request.
-                if (network == this@AndroidVpn.network && links.routes != originalRoutes) lost()
+                if (network == this@AndroidVpn.network && (links.routes != originalRoutes || links.dnsServers != originalDns ||
+                        (Build.VERSION.SDK_INT >= 28 && links.privateDnsServerName != originalPrivateDns))) lost()
             }
-            private val originalRoutes = cm.getLinkProperties(this@AndroidVpn.network)?.routes
+            private val originalLinks = cm.getLinkProperties(this@AndroidVpn.network)
+            private val originalRoutes = originalLinks?.routes
+            private val originalDns = originalLinks?.dnsServers
+            private val originalPrivateDns = if (Build.VERSION.SDK_INT >= 28) originalLinks?.privateDnsServerName else null
         }
         cm.registerDefaultNetworkCallback(callback)
         return AutoCloseable { cm.unregisterNetworkCallback(callback) }

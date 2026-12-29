@@ -10,8 +10,8 @@ android {
         applicationId = "com.fitlens.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("FITLENS_VERSION_CODE")?.toInt() ?: 46
-        versionName = "0.26.1"
+        versionCode = System.getenv("FITLENS_VERSION_CODE")?.toInt() ?: 47
+        versionName = "0.27.0"
         val workoutGateway = providers.gradleProperty("fitlensWorkoutGateway").orElse("").get()
         require(workoutGateway.isEmpty() || workoutGateway.matches(Regex("https://[a-zA-Z0-9.:-]+/[a-zA-Z0-9/_-]+"))) {
             "fitlensWorkoutGateway must be an HTTPS URL with a path."

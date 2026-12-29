@@ -71,10 +71,7 @@ internal fun ArchiveSettings() {
                 Text(stringResource(if (requireVpn) R.string.archive_vpn_hint else R.string.archive_hint))
                 OutlinedTextField(origin, { if (it.length <= 512) origin = it }, singleLine = true,
                     label = { Text(stringResource(R.string.archive_origin)) })
-                OutlinedTextField(token, { if (it.length <= 4096) token = it }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(),
-                    label = { Text(stringResource(R.string.archive_token)) })
+                ReaderField(stringResource(R.string.archive_token), token) { token = it }
                 OutlinedTextField(zone, { if (it.length <= 80) zone = it }, singleLine = true,
                     label = { Text(stringResource(R.string.archive_zone)) })
                 if (invalid) Text(stringResource(R.string.archive_bad), color = MaterialTheme.colorScheme.error)
@@ -164,6 +161,10 @@ internal fun ArchivePanel(): String? {
     }
     val result = state.result ?: return ""
     val text = summaryText(result, state.status != Status.OK)
+    val names = stringArrayResource(R.array.archive_sports)
+    com.fitlens.ai.winter.ui.InsightBars(result.data.groups.map { (sport, totals) ->
+        names[sports.indexOf(sport)] to totals.timer.value?.div(60)
+    }, stringResource(R.string.insight_minutes))
     Text(text, style = MaterialTheme.typography.bodyMedium)
     return text
 }

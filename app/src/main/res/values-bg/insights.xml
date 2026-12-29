@@ -1,0 +1,11 @@
+<resources>
+    <string name="insight_minutes">мин</string>
+    <string name="insight_local">Напредък · кеширани активности от Garmin</string>
+    <string name="insight_days">Наблюдавана активност в %1$d от %2$d дни</string>
+    <string name="insight_limits">Обемът сумира записаните продължителности за всеки показан период. Пропуските може да означават липсващи записи. Кешът не показва редовността в ненаблюдавани дни.</string>
+    <string name="insight_no_pair">За сравнение са нужни две различни активности от един спорт и тип.</string>
+    <string name="insight_first">Избери базова активност</string>
+    <string name="insight_second">Избери активност за сравнение</string>
+    <string name="insight_interpret">Разликите описват записаните тренировки. Теренът, усилието и условията може да се различават. По-голямата стойност сама по себе си не показва подобрена форма.</string>
+    <string name="insight_latest">Последна днес · Garmin · %1$s · %2$s</string>
+</resources>

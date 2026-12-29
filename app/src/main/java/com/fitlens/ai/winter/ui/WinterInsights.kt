@@ -35,6 +35,7 @@ internal fun BalanceScreen(plan: WinterPlan, signals: Signals, now: ZonedDateTim
     val volume = (days - 1 downTo 0).map { offset ->
         observed[today.minusDays(offset.toLong())]?.mapNotNull(RecordedActivity::seconds)?.takeIf { it.isNotEmpty() }?.sum()?.div(60)
     }
+    LocalActivityInsights(rows, days, today)
     SectionHeader(label("Training volume", "Тренировъчен обем"), metric(balance.total, min))
     if (volume.any { it != null }) TrendChart(volume) else EmptyState(label("No recorded duration in this period.", "Няма записана продължителност за периода."))
     SectionHeader(label("Last seven days", "Последните седем дни"))

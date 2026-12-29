@@ -211,6 +211,10 @@ private fun HomeScreen(
                         }
                     }
                 }
+                data.garminActivities.maxByOrNull { it.startTimeLocal }?.let { latest ->
+                    Text(stringResource(R.string.insight_latest, latest.name, latest.startTimeLocal),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
                 GarminWellnessCard()
                 MfpHomeCard(onOpenDiary = onMfp)
                 TextButton(onClick = { showGarminNutrition = !showGarminNutrition }, contentPadding = PaddingValues(0.dp)) {

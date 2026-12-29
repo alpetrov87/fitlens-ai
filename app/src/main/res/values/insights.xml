@@ -1,0 +1,11 @@
+<resources>
+    <string name="insight_minutes">min</string>
+    <string name="insight_local">Progress · cached Garmin activities</string>
+    <string name="insight_days">Activity observed on %1$d of %2$d days</string>
+    <string name="insight_limits">Volume sums recorded durations within each labelled date range. Gaps may reflect missing records. The cache cannot establish training consistency on unobserved days.</string>
+    <string name="insight_no_pair">Two distinct activities of the same sport and type are needed for comparison.</string>
+    <string name="insight_first">Select baseline activity</string>
+    <string name="insight_second">Select comparison activity</string>
+    <string name="insight_interpret">Differences describe the recorded sessions. Terrain, effort and conditions can vary. A larger value alone does not establish improved fitness.</string>
+    <string name="insight_latest">Latest today · Garmin · %1$s · %2$s</string>
+</resources>
