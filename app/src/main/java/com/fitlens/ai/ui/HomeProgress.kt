@@ -29,8 +29,9 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun rememberHomeSignals(vararg refresh: Any?): Signals? {
     val context = LocalContext.current.applicationContext
-    val signals by produceState<Signals?>(null, *refresh) {
-        value = withContext(Dispatchers.IO) { loadSignals(context, LocalDate.now()) }
+    var signals by remember { mutableStateOf<Signals?>(null) }
+    LaunchedEffect(context, *refresh) {
+        signals = withContext(Dispatchers.IO) { loadSignals(context, LocalDate.now()) }
     }
     return signals
 }
