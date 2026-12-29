@@ -62,6 +62,7 @@ internal fun SettingsScreen(
                 Spacer(Modifier.width(8.dp)); Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_005))
             }
         }
+        com.fitlens.ai.archive.ArchiveSettings()
         InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_073), Icons.Default.AutoAwesome) {
             OutlinedTextField(projectUrl, { projectUrl = it.take(500); projectMessage = null },
                 label = { Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_006)) }, placeholder = { Text("https://chatgpt.com/g/g-p-…/project") },

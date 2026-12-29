@@ -119,7 +119,7 @@ class DashboardViewModel(
         }
     }
 
-    fun prepareChatGptReport(event: CalendarEvent?) {
+    fun prepareChatGptReport(event: CalendarEvent?, archive: Boolean = false) {
         if (mutableReportBusy.value) return
         mutableReportBusy.value = true
         mutableShareReport.value = null
@@ -129,7 +129,7 @@ class DashboardViewModel(
                 val to = LocalDate.now()
                 val from = to.minusDays(29)
                 val history = withContext(Dispatchers.IO) {
-                    if (repository.isGarminConnected()) {
+                    if (!archive && repository.isGarminConnected()) {
                         try {
                             repository.syncTrainingHistory(30)
                         } catch (cancelled: CancellationException) {
@@ -146,7 +146,7 @@ class DashboardViewModel(
                 mutableHistoryCount.value = history.activities.size
                 val language = java.util.Locale.getDefault().language
                 val winter = withContext(Dispatchers.IO) { runCatching { winterReport(to, language == "bg") }.getOrDefault("") }
-                require(history.activities.isNotEmpty() || winter.isNotBlank()) {
+                require(archive || history.activities.isNotEmpty() || winter.isNotBlank()) {
                     com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_159)
                 }
                 val report = ChatGptShareReport.build(history.activities, history.recovery, event, runnerProfiles.all(), language)
