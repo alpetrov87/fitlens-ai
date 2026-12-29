@@ -45,7 +45,8 @@ internal class ArchiveClient(
     suspend fun load(connection: Connection, window: Window, test: Boolean): Archive {
         require(connection.zone == window.zone && window.end < LocalDate.now(connection.zone))
         if (!connection.requireVpn) return read(http, connection, window, test)
-        val vpn = currentVpn() ?: throw Problem(Status.VPN)
+        val vpn = try { currentVpn() } catch (_: SecurityException) { null }
+            ?: throw Problem(Status.VPN)
         return withArchiveVpn(http, vpn, connection.url.host) { read(it, connection, window, test) }
     }
 
@@ -84,7 +85,7 @@ internal class ArchiveClient(
                         when (it.code) {
                             401, 403 -> throw Problem(Status.AUTH)
                             429 -> throw Problem(Status.LIMITED, retryAfter(it.header("Retry-After")))
-                            503 -> throw Problem(Status.UNAVAILABLE)
+                            in 500..599 -> throw Problem(Status.UNAVAILABLE)
                             200 -> Unit
                             else -> throw Problem(Status.INVALID)
                         }

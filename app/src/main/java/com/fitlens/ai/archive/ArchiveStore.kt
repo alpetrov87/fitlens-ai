@@ -34,10 +34,12 @@ internal class ArchiveStore(context: Context) : Credentials {
     }
 
     override fun write(connection: Connection?) {
-        file.delete()
-        store.deleteEntry(alias)
-        if (connection == null) return
-        val key: SecretKey = KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+        if (connection == null) {
+            file.delete()
+            store.deleteEntry(alias)
+            return
+        }
+        val key = store.getKey(alias, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())

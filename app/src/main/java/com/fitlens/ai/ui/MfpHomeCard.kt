@@ -32,6 +32,8 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
     val manager = remember { WorkManager.getInstance(context) }
     var account by remember { mutableStateOf("") }
     var day by remember { mutableStateOf<MfpDiaryPreview?>(null) }
+    var history by remember { mutableStateOf<List<MfpDiaryPreview>>(emptyList()) }
+    var showHistory by remember { mutableStateOf(false) }
     var work by remember { mutableStateOf<WorkInfo?>(null) }
     var today by remember { mutableStateOf(LocalDate.now().toString()) }
     var confirm by remember { mutableStateOf(false) }
@@ -46,9 +48,13 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
                     val recent = manager.getWorkInfosForUniqueWork(MfpSyncWorker.NAME).get().maxByOrNull {
                         it.tags.firstOrNull { tag -> tag.startsWith("mfp-start:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
                     }
-                    Triple(user, mfpHomeDay(store.days(user), today), recent)
+                    Triple(user, store.days(user), recent)
                 }
-                account = result.first; day = result.second; work = result.third
+                account = result.first
+                day = mfpHomeDay(result.second, today)
+                val start = LocalDate.parse(today).minusDays(6).toString()
+                history = result.second.filter { it.date in start..today }.distinctBy { it.date }.sortedByDescending { it.date }
+                work = result.third
                 delay(2000)
             }
         }
@@ -97,6 +103,13 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
                 work?.outputData?.getString("error") == "date_mismatch" -> R.string.mfp_date_sync_mismatch
                 else -> R.string.mh_failed
             }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { showHistory = !showHistory }) {
+                Text(stringResource(R.string.pair_nutrition_history, history.size))
+            }
+            if (showHistory) history.forEach { entry ->
+                Text(entry.date + " · " + (mfpHomeNutrient(entry, "calories")?.let { formatMfpNumber(it) + " kcal" }
+                    ?: stringResource(R.string.archive_unknown)))
+            }
             TextButton(onClick = onOpenDiary, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.mh_diary)) }
         }
     }

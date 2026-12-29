@@ -33,15 +33,15 @@ internal fun TodayPlanCard(open: () -> Unit) {
         it.date >= today && it.activityId == null && it.status != Status.COMPLETED &&
             it.status != Status.SKIPPED && it.sport != Sport.REST
     }?.minByOrNull { it.date }
+    if (session == null) {
+        TextButton(onClick = open) { Text(label("No saved workout · calendar", "Няма запазена тренировка · календар")) }
+        return
+    }
     Card(onClick = open, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label("Today's workout", "Днешната тренировка"), style = MaterialTheme.typography.titleSmall)
-            if (session != null) {
-                Text(listOfNotNull(session.title.ifBlank { sportName(session.sport) }, session.date.toString(),
-                    durationLabel(session.duration, session.mode), session.intensity?.let { intensityName(it) }).joinToString(" · "))
-                Text(if (plan?.sessions?.containsKey(today) == true) label("Saved session", "Запазена тренировка")
-                    else label("Default schedule", "График по подразбиране"), style = MaterialTheme.typography.bodySmall)
-            } else Text(label("No saved upcoming workout", "Няма запазена предстояща тренировка"))
+            Text(if (session.date == today) label("Today's workout", "Днешната тренировка") else label("Next workout", "Следваща тренировка"), style = MaterialTheme.typography.titleSmall)
+            Text(listOfNotNull(session.title.ifBlank { sportName(session.sport) }, session.date.toString(),
+                durationLabel(session.duration, session.mode), session.intensity?.let { intensityName(it) }).joinToString(" · "))
             Text(winterTitle(WinterRoute.CALENDAR), color = MaterialTheme.colorScheme.primary)
         }
     }

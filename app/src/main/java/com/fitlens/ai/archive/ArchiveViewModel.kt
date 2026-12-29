@@ -69,6 +69,38 @@ internal class ArchiveSession(
         }
     }
 
+    suspend fun validatePairing(decode: () -> Connection): Status {
+        if (writing) return Status.BUSY
+        writing = true
+        generation++
+        request?.cancel()
+        if (state.value.status == Status.BUSY) state.value = state.value.copy(status = Status.READY)
+        try {
+            val next = withContext(Dispatchers.IO) { decode() }
+            val window = Window(7, LocalDate.now(next.zone).minusDays(1), next.zone)
+            val result = withContext(Dispatchers.IO) { load(next, window, true) }
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) { store.write(next) }
+                connection = next
+                cache.clear()
+                val fetched = Retrieved(result, Instant.now())
+                cache[window] = fetched
+                unsupportedLive = result.unsupportedLive
+                state.value = ArchiveState(configured = true, requireVpn = true, status = Status.OK, result = fetched, last = fetched.at)
+            }
+            return Status.OK
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Problem) {
+            return e.status
+        } catch (_: Exception) {
+            return Status.INVALID
+        } finally {
+            writing = false
+        }
+    }
+
     fun select(enabled: Boolean) {
         if (enabled && connection == null) return
         state.value = state.value.copy(selected = enabled)
@@ -76,6 +108,7 @@ internal class ArchiveSession(
     }
 
     fun refresh(days: Int = state.value.days, test: Boolean = false) {
+        if (writing) return
         val c = connection ?: return
         val old = state.value
         if (old.until?.isAfter(Instant.now()) == true) {

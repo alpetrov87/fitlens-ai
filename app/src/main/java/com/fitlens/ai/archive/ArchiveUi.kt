@@ -56,6 +56,7 @@ internal fun ArchiveSettings() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.archive_name), style = MaterialTheme.typography.titleMedium)
             StatusLine(state)
+            PairDevice(session)
             if (state.configured) {
                 Text(stringResource(R.string.archive_change))
                 TextButton(onClick = { session.refresh(test = true) }, enabled = state.status != Status.BUSY) {

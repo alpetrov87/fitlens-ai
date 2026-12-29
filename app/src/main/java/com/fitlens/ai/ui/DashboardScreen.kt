@@ -175,6 +175,7 @@ private fun HomeScreen(
     historyBusy: Boolean, reportBusy: Boolean, shareReport: String?,
     onPrepareReport: (CalendarEvent?, Boolean) -> Unit, onOpenChatGpt: (String) -> Unit, onDismissShareReport: () -> Unit, onMfp: () -> Unit, onWinter: () -> Unit, onWeeklyPlan: () -> Unit, onProgress: () -> Unit, onGoals: () -> Unit,
 ) {
+    var reportExpanded by remember { mutableStateOf(false) }
     var eventMenu by remember { mutableStateOf(false) }
     var selectedEventId by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
@@ -189,17 +190,24 @@ private fun HomeScreen(
             }
         }
         com.fitlens.ai.winter.ui.TodayPlanCard(onWeeklyPlan)
-        OutlinedButton(onClick = onWinter) { Text(androidx.compose.ui.res.stringResource(R.string.winter_nav)) }
         val data = (state as? DashboardState.Ready)?.dashboard
         val cached = rememberHomeSignals(state, busy, historyBusy)
         val latest = cached?.activities?.maxWithOrNull(compareBy({ it.date }, { it.startedAt }, { it.id }))
         if (latest != null) {
-            val detail = listOfNotNull(
-                latest.sport?.let { com.fitlens.ai.winter.ui.sportName(it) },
-                latest.seconds?.let { "%.1f %s".format(it / 60, stringResource(R.string.insight_minutes)) },
-                latest.distanceMeters?.let { "%.1f km".format(it / 1000) },
-            ).joinToString(" · ")
-            Text(stringResource(R.string.insight_latest, listOf(latest.name, detail).filter { it.isNotBlank() }.joinToString(" · "), latest.date.toString()))
+            Surface(onClick = onProgress, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DirectionsRun, null)
+                    Column(Modifier.weight(1f)) {
+                        Text(latest.name.ifBlank { latest.sport?.let { com.fitlens.ai.winter.ui.sportName(it) }.orEmpty() }
+                            .ifBlank { stringResource(R.string.archive_unknown) }, style = MaterialTheme.typography.titleSmall)
+                        Text(listOfNotNull(latest.date.toString(), latest.sport?.let { com.fitlens.ai.winter.ui.sportName(it) },
+                            latest.seconds?.let { "%.1f %s".format(it / 60, stringResource(R.string.insight_minutes)) },
+                            latest.distanceMeters?.let { "%.1f km".format(it / 1000) }).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         } else Text(stringResource(R.string.home_no_activity))
         TodayHealthOverview(data?.recovery, onWinter)
         Text(stringResource(R.string.home_progress), style = MaterialTheme.typography.titleLarge)
@@ -207,6 +215,7 @@ private fun HomeScreen(
         if (archive == null) LocalHomeProgress(cached)
         TextButton(onClick = onProgress) { Text(stringResource(R.string.home_progress_detail)) }
         com.fitlens.ai.winter.ui.ComparisonEntry(cached?.activities.orEmpty())
+        MfpHomeCard(onOpenDiary = onMfp)
         val next = events.filter { it.date >= LocalDate.now().toString() }.minByOrNull { it.date }
         TextButton(onClick = if (next != null) onCalendar else onGoals) {
             Text(next?.let { stringResource(R.string.home_goal) + " · ${it.title} · ${it.date}" }
@@ -226,8 +235,10 @@ private fun HomeScreen(
                 }
             }
         }
-        TextButton(onClick = onMfp) { Text(stringResource(R.string.home_food)) }
-        InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_107), Icons.Default.AutoAwesome) {
+        TextButton(onClick = { reportExpanded = !reportExpanded }) {
+            Text(stringResource(R.string.extra_111))
+        }
+        if (reportExpanded) InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_107), Icons.Default.AutoAwesome) {
             Text(stringResource(if (archive == null) R.string.extra_108 else R.string.archive_context))
             if (!connected && archive == null) {
                 Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_023))

@@ -79,11 +79,12 @@ private class AndroidVpn(
             override fun onLinkPropertiesChanged(network: Network, links: LinkProperties) {
                 // Invalidate outstanding calls if the VPN changes routes mid-request.
                 if (network == this@AndroidVpn.network && (links.routes != originalRoutes || links.dnsServers != originalDns ||
-                        (Build.VERSION.SDK_INT >= 28 && links.privateDnsServerName != originalPrivateDns))) lost()
+                        (Build.VERSION.SDK_INT >= 28 && (links.privateDnsServerName != originalPrivateDns || links.isPrivateDnsActive != originalPrivateDnsActive)))) lost()
             }
             private val originalLinks = cm.getLinkProperties(this@AndroidVpn.network)
             private val originalRoutes = originalLinks?.routes
             private val originalDns = originalLinks?.dnsServers
+            private val originalPrivateDnsActive = Build.VERSION.SDK_INT >= 28 && originalLinks?.isPrivateDnsActive == true
             private val originalPrivateDns = if (Build.VERSION.SDK_INT >= 28) originalLinks?.privateDnsServerName else null
         }
         cm.registerDefaultNetworkCallback(callback)
