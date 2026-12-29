@@ -104,7 +104,7 @@ internal fun LocalHomeProgress(signals: Signals?) {
         duration.takeIf { it.isNotEmpty() }?.let { "%.1f".format(it.sum() / 60) } ?: unknown,
         if (rows.isEmpty()) unknown else rows.size.toString()))
     SportDistribution(grouped.map { (sport, items) ->
-        (sport?.let(::sportName) ?: unknown) to items.mapNotNull { it.seconds?.takeIf { v -> v.isFinite() && v >= 0 } }
+        (sport?.let { sportName(it) } ?: unknown) to items.mapNotNull { it.seconds?.takeIf { v -> v.isFinite() && v >= 0 } }
             .takeIf { it.isNotEmpty() }?.let { it.sum() / 60 }
     })
 }
