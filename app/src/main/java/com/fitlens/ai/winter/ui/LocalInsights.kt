@@ -48,6 +48,14 @@ internal fun LocalActivityInsights(rows: List<RecordedActivity>, days: Int, toda
     }
     InsightBars(blocks, min)
     Text(stringResource(R.string.insight_limits))
+    val closedEnd = today.minusDays(1)
+    val closedStart = closedEnd.minusDays(days - 1L)
+    val previousEnd = closedStart.minusDays(1)
+    val previousStart = previousEnd.minusDays(days - 1L)
+    val earlier = observedVolume(rows, previousStart, previousEnd)
+    val recent = observedVolume(rows, closedStart, closedEnd)
+    Text(stringResource(R.string.insight_closed))
+    InsightBars(listOf("$previousStart – $previousEnd" to earlier, "$closedStart – $closedEnd" to recent), min)
     val comparable = known.filter { it.sport != null && it.type.isNotBlank() }
         .groupBy { it.sport to it.type }.values.filter { it.size >= 2 }.flatten().sortedByDescending { it.date }
     if (comparable.isEmpty()) {
