@@ -23,7 +23,18 @@ internal suspend fun <T> withArchiveVpn(
         revoked.set(true)
         dispatcher.cancelAll()
     }
-    fun valid(address: InetAddress? = null) = !revoked.get() && vpn.usable(address)
+    fun valid(address: InetAddress? = null): Boolean {
+        if (revoked.get()) return false
+        return try {
+            vpn.usable(address)
+        } catch (_: SecurityException) {
+            revoke()
+            false
+        } catch (_: IllegalStateException) {
+            revoke()
+            false
+        }
+    }
     var listener: AutoCloseable? = null
     try {
         listener = vpn.watch(::revoke)
@@ -33,7 +44,13 @@ internal suspend fun <T> withArchiveVpn(
             .dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> {
                     if (hostname != host || !valid()) throw UnknownHostException()
-                    val addresses = vpn.resolve(hostname).filter { valid(it) }
+                    val addresses = try {
+                        vpn.resolve(hostname).filter { valid(it) }
+                    } catch (_: SecurityException) {
+                        emptyList()
+                    } catch (_: IllegalStateException) {
+                        emptyList()
+                    }
                     if (addresses.isEmpty()) {
                         revoke()
                         throw UnknownHostException()

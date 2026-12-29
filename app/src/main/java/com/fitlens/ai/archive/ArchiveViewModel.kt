@@ -69,8 +69,9 @@ internal class ArchiveSession(
         }
     }
 
-    suspend fun validatePairing(decode: () -> Connection): Status {
+    suspend fun validatePairing(active: () -> Boolean, decode: () -> Connection): Status {
         if (writing) return Status.BUSY
+        if (state.value.until?.isAfter(Instant.now()) == true) return Status.LIMITED
         writing = true
         generation++
         request?.cancel()
@@ -80,6 +81,7 @@ internal class ArchiveSession(
             val window = Window(7, LocalDate.now(next.zone).minusDays(1), next.zone)
             val result = withContext(Dispatchers.IO) { load(next, window, true) }
             currentCoroutineContext().ensureActive()
+            if (!active()) return Status.INVALID
             withContext(NonCancellable) {
                 withContext(Dispatchers.IO) { store.write(next) }
                 connection = next
@@ -93,6 +95,7 @@ internal class ArchiveSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Problem) {
+            if (e.until != null) state.value = state.value.copy(until = e.until)
             return e.status
         } catch (_: Exception) {
             return Status.INVALID

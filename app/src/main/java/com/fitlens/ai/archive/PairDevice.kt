@@ -3,6 +3,8 @@ package com.fitlens.ai.archive
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -76,7 +78,7 @@ private fun PairDeviceDialog(session: ArchiveSession, close: () -> Unit) {
         onDismissRequest = { if (!busy) close() },
         title = { Text(stringResource(R.string.pair_device)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 status?.let { Text(stringArrayResource(R.array.archive_status)[it.ordinal]) }
                 if (busy) LinearProgressIndicator()
                 val request = pending
@@ -109,7 +111,7 @@ private fun PairDeviceDialog(session: ArchiveSession, close: () -> Unit) {
                         if (request == null) {
                             pending = withContext(Dispatchers.Default) { ReaderPairing(origin.trim(), zone.trim(), account.trim()) }
                         } else if (response != null) {
-                            status = session.validatePairing { request.open(response) }
+                            status = session.validatePairing(request::active) { request.open(response) }
                             if (status == Status.OK) {
                                 request.consume()
                                 close()

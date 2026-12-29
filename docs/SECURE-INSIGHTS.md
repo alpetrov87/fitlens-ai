@@ -31,3 +31,57 @@ The Android workflow runs `./gradlew --no-daemon :app:assembleDebug :app:testDeb
 - On cellular, check VPN required mode, valid and mismatched TLS identity, 7/28/90-day coverage, and wrong or expired token handling.
 - Turn off VPN before and during retrieval. Change DNS during retrieval. Check cancellation, no direct fallback and correctly labelled offline cache.
 - Confirm keyboard flags, autofill exclusion and screenshot protection with synthetic input on the device. Review report preview for source separation.
+
+## Owner-controlled reader pairing
+
+The helper is an offline command, run once on a trusted Linux console. It uses
+Python 3.11+ and `jwcrypto==1.5.6` (LGPL-3.0-or-later). Android uses
+Nimbus JOSE+JWT 10.9 (Apache-2.0). Both use compact JWE with RSA-OAEP-256
+and A256GCM. Public request and encrypted response travel as local files.
+Install the helper dependency in a virtual environment using a trusted package source.
+
+```sh
+python3 -m venv ./reader-pair-env
+./reader-pair-env/bin/python -m pip install 'jwcrypto==1.5.6'
+```
+
+1. On the phone, open Settings → bAIr Backend → Pair device. Enter the exact
+   HTTPS origin, archive timezone and a reader account label you recognize.
+   Generate the public request and export it to local storage. The request
+   expires in five minutes. Transfer it to the trusted console by a local route.
+2. Use the existing owner-readable, mode-0600 token file for the dedicated,
+   unexpired read-only reader. Verify scope and expiry in your existing
+   server configuration. The archive responses do not attest the account label
+   or enumerate token scopes. The account label is an owner-verified binding.
+   The following paths and origin are fictional placeholders:
+
+```sh
+./reader-pair-env/bin/python scripts/pair-reader.py \
+  --request ./bair-pair-request.json \
+  --origin https://archive.invalid/ \
+  --account reader-label \
+  --token-file /private/reader-token \
+  --output ./bair-pair-response.jwe
+```
+
+3. Compare the device fingerprint printed by the helper with the phone's
+   fingerprint before typing PAIR. Transfer only the encrypted response back
+   to local phone storage and import it in the same dialog. Compare the
+   encrypted response fingerprint on both devices before approving.
+4. Connect the owner-managed VPN. Tap the confirmation to test and save.
+   An unavailable VPN or invalid response preserves the previously saved
+   connection. Retry before expiry or start a new pairing. Leaving the dialog
+   or killing the process requires a fresh request. Delete both transfer files
+   after use. This flow uses Android's file picker. There is no QR scanner.
+
+The key is ephemeral and stays in the app process. The accepted credential is
+encrypted via Android Keystore and written atomically to no-backup storage.
+Encrypting to the public key alone does not authenticate the helper.
+Fingerprints must be checked independently on both trusted devices. The app
+also requires verified TLS and VPN routes for credential validation. The
+helper neither changes nor provisions any server service.
+
+Run synthetic helper checks with
+`./reader-pair-env/bin/python scripts/test-pair-reader.py`. The Android unit
+suite checks a Python-generated JWE using Nimbus, including wrong binding,
+tampering, expiry and replay. No production token or endpoint is involved.
