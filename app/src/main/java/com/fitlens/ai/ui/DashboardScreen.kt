@@ -215,6 +215,7 @@ private fun HomeScreen(
                     Text(stringResource(R.string.insight_latest, latest.name, latest.startTimeLocal),
                         style = MaterialTheme.typography.bodyMedium)
                 }
+                TodayHealthOverview(data.recovery, onWinter)
                 GarminWellnessCard()
                 MfpHomeCard(onOpenDiary = onMfp)
                 TextButton(onClick = { showGarminNutrition = !showGarminNutrition }, contentPadding = PaddingValues(0.dp)) {
