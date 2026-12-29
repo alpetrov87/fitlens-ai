@@ -132,7 +132,7 @@ private fun summaryText(result: Retrieved, offline: Boolean): String {
 
 // Both entry points share the activity-scoped selection, request and cache.
 @Composable
-internal fun ArchivePanel(): String? {
+internal fun ArchivePanel(compact: Boolean = false): String? {
     val session = viewModel<ArchiveViewModel>().session
     val state by session.state.collectAsStateWithLifecycle()
     if (!state.configured) {
@@ -159,10 +159,18 @@ internal fun ArchivePanel(): String? {
     val result = state.result ?: return ""
     val text = summaryText(result, state.status != Status.OK)
     val names = stringArrayResource(R.array.archive_sports)
-    com.fitlens.ai.winter.ui.InsightBars(result.data.groups.map { (sport, totals) ->
+    com.fitlens.ai.ui.SportDistribution(result.data.groups.toSortedMap().map { (sport, totals) ->
         names[sports.indexOf(sport)] to totals.timer.value?.div(60)
-    }, stringResource(R.string.insight_minutes))
-    Text(text, style = MaterialTheme.typography.bodyMedium)
+    })
+    if (compact) {
+        val a = result.data
+        val unknown = stringResource(R.string.archive_unknown)
+        Text(stringResource(R.string.archive_header, a.window.start, a.window.end, a.window.zone.id))
+        Text(stringResource(R.string.archive_coverage, a.activities, a.wellness, a.window.days))
+        Text(stringResource(R.string.home_progress_totals,
+            a.overall.timer.value?.let { "%.1f".format(it / 60) } ?: unknown,
+            a.overall.count?.toString() ?: unknown))
+    } else Text(text, style = MaterialTheme.typography.bodyMedium)
     return text
 }
 

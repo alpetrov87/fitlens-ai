@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MfpScreen() {
+internal fun MfpScreen(backup: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { MfpHistoryStore(context) }
     val manager = remember { WorkManager.getInstance(context) }
@@ -89,6 +89,7 @@ internal fun MfpScreen() {
     val coverage = dates.count { it.toString() in byDate }
     val dateFormat = remember(Locale.getDefault()) { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        backup()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.mfp_diary_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

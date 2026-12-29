@@ -18,7 +18,10 @@ import java.util.Locale
 
 @Composable
 internal fun BalanceScreen(plan: WinterPlan, signals: Signals, now: ZonedDateTime, calendar: () -> Unit, activity: (Long) -> Unit) {
-    if (com.fitlens.ai.archive.ArchivePanel() != null) return
+    if (com.fitlens.ai.archive.ArchivePanel() != null) {
+        ComparisonEntry(signals.activities)
+        return
+    }
     var days by rememberSaveable { mutableIntStateOf(7) }
     val today = now.toLocalDate()
     val balance = trainingBalance(plan, signals, today, days)

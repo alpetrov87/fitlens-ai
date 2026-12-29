@@ -7,7 +7,7 @@
     <string name="insight_first">Select baseline activity</string>
     <string name="insight_second">Select comparison activity</string>
     <string name="insight_interpret">Differences describe the recorded sessions. Terrain, effort and conditions can vary. A larger value alone does not establish improved fitness.</string>
-    <string name="insight_latest">Latest today · Garmin · %1$s · %2$s</string>
+    <string name="insight_latest">Latest completed · Garmin · %1$s · %2$s</string>
     <string name="insight_closed">Observed volume in two closed periods. Compare only the recorded data. Coverage can differ.</string>
     <string name="insight_health">Garmin · local daily measurements</string>
     <string name="insight_health_missing">Some measurements are unavailable. Review your recovery history before drawing conclusions.</string>

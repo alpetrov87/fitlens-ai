@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 @Composable
-internal fun GarminWellnessCard() {
+internal fun GarminWellnessCard(includeRecovery: Boolean = true) {
     val context = LocalContext.current
     val bg = java.util.Locale.getDefault().language == "bg"
     var version by remember { mutableStateOf(0) }
@@ -52,7 +52,7 @@ internal fun GarminWellnessCard() {
             commonDate?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (days.isEmpty()) Text(stringResource(R.string.gw_empty)) else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (includeRecovery) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val score = sleep?.wellness?.get("sleepScore")
                 CompactWellnessTile(Modifier.weight(1f), Icons.Default.Bedtime,
                     if (bg) "Сън" else "Sleep",
@@ -78,7 +78,7 @@ internal fun GarminWellnessCard() {
             }
             TextButton(onClick = { expanded = !expanded }) { Text(stringResource(if (expanded) R.string.gw_hide else R.string.gw_history)) }
             if (expanded) {
-                wellnessMetrics.filterKeys { it !in setOf("sleepScore", "stress", "batteryLast", "aerobic", "anaerobic", "trainingLoad", "batteryImpact") }.forEach { (key, definition) ->
+                wellnessMetrics.filterKeys { (includeRecovery || it !in setOf("restingHr", "hrvWeekly")) && it !in setOf("sleepScore", "stress", "batteryLast", "aerobic", "anaerobic", "trainingLoad", "batteryImpact") }.forEach { (key, definition) ->
                     val day = days.firstOrNull { key in it.wellness }
                     Text(day?.let { "${wellnessText(mapOf(key to it.wellness.getValue(key)), bg)} · ${it.date}" }
                         ?: "${if (bg) definition.bg else definition.en}: ${stringResource(R.string.gw_unavailable)}", style = MaterialTheme.typography.bodySmall)
@@ -86,8 +86,8 @@ internal fun GarminWellnessCard() {
                 days.forEach { day ->
                 HorizontalDivider()
                 Text(day.date, style = MaterialTheme.typography.titleSmall)
-                Text(listOfNotNull(day.sleepMinutes?.let { "${if (bg) "Сън" else "Sleep"}: $it min" },
-                    day.hrvLastNightMs?.let { "HRV: $it ms" }, wellnessText(day.wellness, bg).takeIf { it.isNotBlank() }).joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+                Text(listOfNotNull(day.sleepMinutes?.takeIf { includeRecovery }?.let { "${if (bg) "Сън" else "Sleep"}: $it min" },
+                    day.hrvLastNightMs?.takeIf { includeRecovery }?.let { "HRV: $it ms" }, wellnessText(if (includeRecovery) day.wellness else day.wellness - setOf("restingHr", "sleepScore", "hrvWeekly"), bg).takeIf { it.isNotBlank() }).joinToString("\n"), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

@@ -1,6 +1,8 @@
 package com.fitlens.ai.winter.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -56,7 +58,28 @@ internal fun LocalActivityInsights(rows: List<RecordedActivity>, days: Int, toda
     val recent = observedVolume(rows, closedStart, closedEnd)
     Text(stringResource(R.string.insight_closed))
     InsightBars(listOf("$previousStart – $previousEnd" to earlier, "$closedStart – $closedEnd" to recent), min)
-    val comparable = known.filter { it.sport != null && it.type.isNotBlank() }
+    ComparisonEntry(known)
+}
+
+@Composable
+internal fun ComparisonEntry(rows: List<RecordedActivity>) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { open = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.home_compare_local))
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(R.string.home_compare_local)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) { CompareActivities(rows) }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.ui_014)) } },
+    )
+}
+
+@Composable
+private fun CompareActivities(rows: List<RecordedActivity>) {
+    val comparable = rows.filter { it.id > 0 }.distinctBy { it.id }.filter { it.sport != null && it.type.isNotBlank() }
         .groupBy { it.sport to it.type }.values.filter { it.size >= 2 }.flatten().sortedByDescending { it.date }
     if (comparable.isEmpty()) {
         Text(stringResource(R.string.insight_no_pair))

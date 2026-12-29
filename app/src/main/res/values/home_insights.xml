@@ -1,0 +1,17 @@
+<resources>
+    <string name="home_no_activity">No completed activity in local history</string>
+    <string name="home_progress">My progress</string>
+    <string name="home_progress_detail">Detailed training analytics</string>
+    <string name="home_goal">Goal / Race</string>
+    <string name="home_goal_setup">Training goals and settings</string>
+    <string name="home_daily_stats">Daily statistics</string>
+    <string name="home_expanded">Expanded</string>
+    <string name="home_collapsed">Collapsed</string>
+    <string name="home_daily_distance">Daily distance · %1$s km</string>
+    <string name="home_food">Food diary and nutrition</string>
+    <string name="home_compare_local">Compare local Garmin activities</string>
+    <string name="home_local_period">Local Garmin cache · %1$s – %2$s (includes today)</string>
+    <string name="home_last_sync">Last Garmin sync · %1$s</string>
+    <string name="home_progress_totals">Recorded training time (min) · %1$s · Activities · %2$s</string>
+    <string name="home_share_note">Share of known sport duration. Rounded shares may not total 100%.</string>
+</resources>

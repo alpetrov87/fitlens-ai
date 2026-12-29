@@ -29,15 +29,19 @@ internal fun TodayPlanCard(open: () -> Unit) {
     val store = remember(context) { WinterStore(context) }
     val plan by remember(store) { store.observePlan() }.collectAsState(initial = null)
     val today = LocalDate.now()
-    val session = plan?.session(today)
+    val session = plan?.sessions?.values?.filter {
+        it.date >= today && it.activityId == null && it.status != Status.COMPLETED &&
+            it.status != Status.SKIPPED && it.sport != Sport.REST
+    }?.minByOrNull { it.date }
     Card(onClick = open, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(label("Today's workout", "Днешната тренировка"), style = MaterialTheme.typography.titleSmall)
             if (session != null) {
-                Text(session.title.ifBlank { sportName(session.sport) } + " · " + durationLabel(session.duration, session.mode))
+                Text(listOfNotNull(session.title.ifBlank { sportName(session.sport) }, session.date.toString(),
+                    durationLabel(session.duration, session.mode), session.intensity?.let(::intensityName)).joinToString(" · "))
                 Text(if (plan?.sessions?.containsKey(today) == true) label("Saved session", "Запазена тренировка")
                     else label("Default schedule", "График по подразбиране"), style = MaterialTheme.typography.bodySmall)
-            }
+            } else Text(label("No saved upcoming workout", "Няма запазена предстояща тренировка"))
             Text(winterTitle(WinterRoute.CALENDAR), color = MaterialTheme.colorScheme.primary)
         }
     }

@@ -1,0 +1,106 @@
+package com.fitlens.ai.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import com.fitlens.ai.R
+import com.fitlens.ai.winter.data.Signals
+import com.fitlens.ai.winter.data.loadSignals
+import com.fitlens.ai.winter.ui.PeriodSelector
+import com.fitlens.ai.winter.ui.sportName
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun rememberHomeSignals(vararg refresh: Any?): Signals? {
+    val context = LocalContext.current.applicationContext
+    val signals by produceState<Signals?>(null, *refresh) {
+        value = withContext(Dispatchers.IO) { loadSignals(context, LocalDate.now()) }
+    }
+    return signals
+}
+
+@Composable
+internal fun DailyStatistics(content: @Composable () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val state = stringResource(if (expanded) R.string.home_expanded else R.string.home_collapsed)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            TextButton(onClick = { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = state }) {
+                Text(stringResource(R.string.home_daily_stats), Modifier.weight(1f))
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+            }
+            if (expanded) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        }
+    }
+}
+
+internal fun sportShares(values: List<Double?>): List<Double?> {
+    val valid = values.map { it?.takeIf { seconds -> seconds.isFinite() && seconds >= 0 } }
+    val sum = valid.filterNotNull().sum()
+    return valid.map { value -> if (sum > 0 && sum.isFinite()) value?.div(sum) else null }
+}
+
+@Composable
+internal fun SportDistribution(rows: List<Pair<String, Double?>>) {
+    if (rows.isEmpty()) return
+    val shares = sportShares(rows.map { it.second })
+    val colors = MaterialTheme.colorScheme.run { listOf(primary, tertiary, secondary, outline, inversePrimary) }
+    val unit = stringResource(R.string.insight_minutes)
+    val unknown = stringResource(R.string.archive_unknown)
+    if (shares.any { it != null }) Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+        var offset = 0f
+        shares.forEachIndexed { index, share ->
+            val width = size.width * (share ?: 0.0).toFloat()
+            if (width > 0) drawRect(colors[index % colors.size], Offset(offset, 0f), Size(width, size.height))
+            offset += width
+        }
+    }
+    rows.forEachIndexed { index, (sport, duration) ->
+        val value = duration?.let { "%.1f %s".format(it, unit) } ?: unknown
+        val percent = shares[index]?.let { " · %.1f%%".format(it * 100) }.orEmpty()
+        Text("$sport · $value$percent", color = MaterialTheme.colorScheme.onSurface)
+    }
+    if (shares.any { it != null }) Text(stringResource(R.string.home_share_note), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+internal fun LocalHomeProgress(signals: Signals?) {
+    var days by rememberSaveable { mutableIntStateOf(7) }
+    PeriodSelector(listOf(7, 28, 90), days, { stringResource(R.string.archive_days, it) }) { days = it }
+    if (signals == null) {
+        CircularProgressIndicator()
+        return
+    }
+    val today = LocalDate.now()
+    val start = today.minusDays(days - 1L)
+    val rows = signals.activities.filter { it.id > 0 && it.date in start..today }.distinctBy { it.id }
+    val grouped = rows.groupBy { it.sport }.entries.sortedBy { it.key?.name }
+    val unknown = stringResource(R.string.archive_unknown)
+    val duration = rows.mapNotNull { it.seconds?.takeIf { v -> v.isFinite() && v >= 0 } }
+    Text(stringResource(R.string.home_local_period, start.toString(), today.toString()))
+    signals.lastSync?.let { Text(stringResource(R.string.home_last_sync, it.toString())) }
+    Text(stringResource(R.string.insight_days, rows.map { it.date }.distinct().size, days))
+    Text(stringResource(R.string.home_progress_totals,
+        duration.takeIf { it.isNotEmpty() }?.let { "%.1f".format(it.sum() / 60) } ?: unknown,
+        if (rows.isEmpty()) unknown else rows.size.toString()))
+    SportDistribution(grouped.map { (sport, items) ->
+        (sport?.let(::sportName) ?: unknown) to items.mapNotNull { it.seconds?.takeIf { v -> v.isFinite() && v >= 0 } }
+            .takeIf { it.isNotEmpty() }?.let { it.sum() / 60 }
+    })
+}

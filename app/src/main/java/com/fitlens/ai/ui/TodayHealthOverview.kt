@@ -23,7 +23,6 @@ internal fun TodayHealthOverview(day: GarminRecoveryDay?, openTraining: () -> Un
             Text(stringResource(R.string.insight_health), style = MaterialTheme.typography.titleMedium)
             if (day != null) Text(day.date, style = MaterialTheme.typography.labelMedium)
             measurements.forEachIndexed { index, value -> Text("${labels[index + 3]} · $value") }
-            Text(stringResource(if (measurements.any { it == unknown }) R.string.insight_health_missing else R.string.insight_health_context))
             TextButton(onClick = openTraining) { Text(stringResource(R.string.winter_nav)) }
         }
     }
