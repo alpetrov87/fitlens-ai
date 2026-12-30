@@ -85,11 +85,21 @@ internal fun TrendChart(samples: List<Double?>, modifier: Modifier = Modifier.fi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> PeriodSelector(values: List<T>, selected: T, title: @Composable (T) -> String, onChange: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        values.forEachIndexed { index, value ->
-            SegmentedButton(selected = selected == value, onClick = { onChange(value) },
-                shape = SegmentedButtonDefaults.itemShape(index, values.size),
-                modifier = Modifier.heightIn(min = 48.dp), icon = {}) { Text(title(value)) }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        if (maxWidth < (values.size * 90 * density.fontScale).dp) {
+            Column {
+                values.forEach { value ->
+                    FilterChip(selected = selected == value, onClick = { onChange(value) },
+                        label = { Text(title(value)) }, modifier = Modifier.heightIn(min = 48.dp))
+                }
+            }
+        } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            values.forEachIndexed { index, value ->
+                SegmentedButton(selected = selected == value, onClick = { onChange(value) },
+                    shape = SegmentedButtonDefaults.itemShape(index, values.size),
+                    modifier = Modifier.heightIn(min = 48.dp), icon = {}) { Text(title(value)) }
+            }
         }
     }
 }

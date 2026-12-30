@@ -1,17 +1,15 @@
 package com.fitlens.ai.archive
 
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -22,7 +20,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private fun Instant.display() = runCatching {
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z").withZone(ZoneId.systemDefault()).format(this)
+    DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneId.systemDefault()).format(this)
 }.getOrDefault(toString())
 
 @Composable
@@ -30,7 +28,9 @@ private fun StatusLine(state: ArchiveState) {
     if (state.configured) {
         Text(stringResource(if (state.requireVpn) R.string.archive_vpn else R.string.archive_https))
     }
-    Text(stringArrayResource(R.array.archive_status)[state.status.ordinal])
+    Text(if (state.status == Status.OK && state.result?.data?.live == LiveCapabilities.Unavailable)
+        stringResource(R.string.archive_live_unavailable)
+    else stringArrayResource(R.array.archive_status)[state.status.ordinal])
     if (state.status == Status.VPN || state.requireVpn && state.status == Status.NETWORK) {
         val context = LocalContext.current
         TextButton(onClick = {
@@ -59,34 +59,78 @@ internal fun ArchiveSettings() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.archive_name), style = MaterialTheme.typography.titleMedium)
             StatusLine(state)
-            if (state.configured) {
-                Text(stringResource(R.string.archive_change))
-                TextButton(onClick = { session.refresh(test = true) }, enabled = state.status != Status.BUSY) {
-                    Text(stringResource(R.string.archive_test))
-                }
-            } else if (state.status != Status.BUSY) {
-                PeriodSelector(listOf(true, false), requireVpn, {
-                    stringResource(if (it) R.string.archive_vpn else R.string.archive_https)
-                }) { requireVpn = it }
-                Text(stringResource(if (requireVpn) R.string.archive_vpn_hint else R.string.archive_hint))
-                OutlinedTextField(origin, { if (it.length <= 512) origin = it }, singleLine = true,
-                    label = { Text(stringResource(R.string.archive_origin)) })
-                OutlinedTextField(token, { if (it.length <= 4096) token = it }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation(),
-                    label = { Text(stringResource(R.string.archive_token)) })
-                OutlinedTextField(zone, { if (it.length <= 80) zone = it }, singleLine = true,
-                    label = { Text(stringResource(R.string.archive_zone)) })
-                if (invalid) Text(stringResource(R.string.archive_bad), color = MaterialTheme.colorScheme.error)
-                Button(onClick = {
-                    val next = runCatching { Connection(origin.trim(), token.trim(), zone.trim(), requireVpn) }.getOrNull()
-                    invalid = next == null
-                    if (next != null) {
-                        origin = ""
-                        token = ""
-                        session.configure(next)
+            val context = LocalContext.current.applicationContext
+            val scope = rememberCoroutineScope()
+            var advanced by remember { mutableStateOf(false) }
+            var code by remember { mutableStateOf("") }
+            var server by remember(state.configured) { mutableStateOf(session.origin) }
+            var outcome by remember { mutableStateOf<Status?>(null) }
+            var diagnostic by remember { mutableStateOf<Diagnostic?>(null) }
+            var sending by remember { mutableStateOf(false) }
+            if (!advanced) {
+                Text("Свържи сървър", style = MaterialTheme.typography.titleLarge)
+                Text("Включете VPN и изпълнете bair-pair issue на сървъра.")
+                OutlinedTextField(server, { if (it.length <= 512) server = it }, singleLine = true,
+                    enabled = !sending, label = { Text(stringResource(R.string.archive_origin)) })
+                ReaderField("Код · XXXX-XXXX-XXXX", code) { code = if (it.length <= 14) it else "" }
+                Button(enabled = !sending && state.status != Status.BUSY && code.isNotEmpty(), onClick = {
+                    val address = server.trim()
+                    val secret = code
+                    code = ""
+                    sending = true
+                    outcome = null
+                    diagnostic = null
+                    scope.launch {
+                        try {
+                            outcome = session.validatePairing({ true }) {
+                                ArchiveClient(currentVpn = OwnerVpn(context)::current).redeem(address, secret)
+                            }
+                            diagnostic = session.pairingDiagnostic
+                        } finally { sending = false }
                     }
-                }) { Text(stringResource(R.string.archive_connect)) }
+                }) { Text(if (sending) "Свързване…" else "Свържи") }
+            }
+            outcome?.let {
+                Text(stringArrayResource(R.array.archive_status)[it.ordinal])
+                diagnostic?.let { detail ->
+                    val label = stringArrayResource(R.array.pair_stages)[detail.stage.ordinal]
+                    Text(label + (detail.http?.let { code -> " · HTTP $code" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (!advanced && it !in listOf(Status.OK, Status.UNSUPPORTED, Status.BUSY))
+                    Text(stringResource(R.string.pair_retry_new))
+            }
+            TextButton(enabled = !sending, onClick = { code = ""; diagnostic = null; outcome = null; advanced = !advanced }) {
+                Text(if (advanced) "Назад" else "Разширени")
+            }
+            if (advanced) {
+                PairDevice(session)
+                if (state.configured) {
+                    Text(stringResource(R.string.archive_change))
+                    TextButton(onClick = { session.refresh(test = true) }, enabled = state.status != Status.BUSY) {
+                        Text(stringResource(R.string.archive_test))
+                    }
+                } else if (state.status != Status.BUSY) {
+                    PeriodSelector(listOf(true, false), requireVpn, {
+                        stringResource(if (it) R.string.archive_vpn else R.string.archive_https)
+                    }) { requireVpn = it }
+                    Text(stringResource(if (requireVpn) R.string.archive_vpn_hint else R.string.archive_hint))
+                    OutlinedTextField(origin, { if (it.length <= 512) origin = it }, singleLine = true,
+                        label = { Text(stringResource(R.string.archive_origin)) })
+                    ReaderField(stringResource(R.string.archive_token), token) { token = it }
+                    OutlinedTextField(zone, { if (it.length <= 80) zone = it }, singleLine = true,
+                        label = { Text(stringResource(R.string.archive_zone)) })
+                    if (invalid) Text(stringResource(R.string.archive_bad), color = MaterialTheme.colorScheme.error)
+                    Button(onClick = {
+                        val next = runCatching { Connection(origin.trim(), token.trim(), zone.trim(), requireVpn) }.getOrNull()
+                        invalid = next == null
+                        if (next != null) {
+                            origin = ""
+                            token = ""
+                            scope.launch { outcome = session.validatePairing({ true }) { next } }
+                        }
+                    }) { Text(stringResource(R.string.archive_connect)) }
+                }
             }
             if (state.configured || state.status == Status.STORAGE) {
                 TextButton(onClick = { session.configure(null) }) { Text(stringResource(R.string.archive_disconnect)) }
@@ -113,8 +157,9 @@ private fun summaryText(result: Retrieved, offline: Boolean): String {
     val evidence = stringResource(R.string.archive_evidence, a.latest?.toString() ?: unknown, result.at.display())
     val warning = if (offline) stringResource(R.string.archive_offline) else ""
     val samples = stringResource(R.string.archive_samples)
+    val unsupportedKeys = (a.live as? LiveCapabilities.Available)?.unsupported.orEmpty()
     val unsupported = listOf("sleep_seconds", "hrv_ms", "rhr_bpm").mapIndexedNotNull { i, key ->
-        if (key in a.unsupportedLive.orEmpty()) labels[i + 3] else null
+        if (key in unsupportedKeys) labels[i + 3] else null
     }
     val notice = stringResource(R.string.archive_unsupported, unsupported.joinToString())
     fun format(m: Measure, index: Int, divisor: Double = 1.0): String {
@@ -138,7 +183,7 @@ private fun summaryText(result: Retrieved, offline: Boolean): String {
 
 // Both entry points share the activity-scoped selection, request and cache.
 @Composable
-internal fun ArchivePanel(): String? {
+internal fun ArchivePanel(compact: Boolean = false): String? {
     val session = viewModel<ArchiveViewModel>().session
     val state by session.state.collectAsStateWithLifecycle()
     if (!state.configured) {
@@ -158,13 +203,27 @@ internal fun ArchivePanel(): String? {
     PeriodSelector(listOf(7, 28, 90), state.days, { stringResource(R.string.archive_days, it) }) {
         session.refresh(it)
     }
-    StatusLine(state)
-    OutlinedButton(onClick = { session.refresh() }, enabled = state.status != Status.BUSY) {
+    if (!compact) StatusLine(state)
+    if (!compact) OutlinedButton(onClick = { session.refresh() }, enabled = state.status != Status.BUSY) {
         Text(stringResource(R.string.archive_refresh))
     }
     val result = state.result ?: return ""
     val text = summaryText(result, state.status != Status.OK)
-    Text(text, style = MaterialTheme.typography.bodyMedium)
+    val names = stringArrayResource(R.array.archive_sports)
+    val a = result.data
+    if (compact) com.fitlens.ai.ui.TrainingTotals(a.overall.timer.value, a.overall.count, a.overall.distance.value)
+    com.fitlens.ai.ui.SportDistribution(result.data.groups.toSortedMap().map { (sport, totals) ->
+        names[sports.indexOf(sport)] to totals.timer.value?.div(60)
+    })
+    if (compact) {
+        if (state.status == Status.OK && a.live == LiveCapabilities.Unavailable)
+            Text(stringResource(R.string.archive_live_unavailable), style = MaterialTheme.typography.labelSmall)
+        val period = DateTimeFormatter.ofPattern("d MMM")
+        Text("bAIr · ${a.window.start.format(period)} – ${a.window.end.format(period)}", style = MaterialTheme.typography.labelSmall)
+        Text(stringResource(R.string.archive_last, result.at.display()), style = MaterialTheme.typography.labelSmall)
+        Text(stringResource(R.string.archive_coverage, a.activities, a.wellness, a.window.days),
+            style = MaterialTheme.typography.labelSmall)
+    } else Text(text, style = MaterialTheme.typography.bodyMedium)
     return text
 }
 

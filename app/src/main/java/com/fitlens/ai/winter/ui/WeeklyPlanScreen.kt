@@ -29,16 +29,35 @@ internal fun TodayPlanCard(open: () -> Unit) {
     val store = remember(context) { WinterStore(context) }
     val plan by remember(store) { store.observePlan() }.collectAsState(initial = null)
     val today = LocalDate.now()
-    val session = plan?.session(today)
+    val session = plan?.sessions?.values?.filter {
+        it.date >= today && it.activityId == null && it.status != Status.COMPLETED &&
+            it.status != Status.SKIPPED && it.sport != Sport.REST
+    }?.minByOrNull { it.date }
     Card(onClick = open, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label("Today's workout", "Днешната тренировка"), style = MaterialTheme.typography.titleSmall)
-            if (session != null) {
-                Text(session.title.ifBlank { sportName(session.sport) } + " · " + durationLabel(session.duration, session.mode))
-                Text(if (plan?.sessions?.containsKey(today) == true) label("Saved session", "Запазена тренировка")
-                    else label("Default schedule", "График по подразбиране"), style = MaterialTheme.typography.bodySmall)
+        val workout: @Composable (Modifier) -> Unit = { modifier ->
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (session == null || session.date == today) label("Today's workout", "Днешната тренировка")
+                    else label("Next workout", "Следваща тренировка"), style = MaterialTheme.typography.titleSmall)
+                if (session == null) Text(label("No saved workout", "Няма планирана тренировка"))
+                else Text(listOfNotNull(session.title.ifBlank { sportName(session.sport) },
+                    session.date.takeIf { it != today }?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM")),
+                    durationLabel(session.duration, session.mode), session.intensity?.let { intensityName(it) }).joinToString(" · "))
             }
-            Text(winterTitle(WinterRoute.CALENDAR), color = MaterialTheme.colorScheme.primary)
+        }
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Icon(sportIcon(session?.sport), null, tint = MaterialTheme.colorScheme.secondary)
+                    Text(label("Plan →", "План →"), color = MaterialTheme.colorScheme.secondary)
+                }
+                workout(Modifier.fillMaxWidth())
+            }
+        } else Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(sportIcon(session?.sport), null, tint = MaterialTheme.colorScheme.secondary)
+            workout(Modifier.weight(1f))
+            Text(label("Plan →", "План →"), color = MaterialTheme.colorScheme.secondary)
         }
     }
 }

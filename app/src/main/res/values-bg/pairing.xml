@@ -1,0 +1,11 @@
+<resources>
+    <string name="pair_device">Сдвои устройство</string>
+    <string name="pair_account">Етикет на акаунта за четене</string>
+    <string name="pair_generate">Създай публична заявка</string>
+    <string name="pair_export">Експортирай публична заявка</string>
+    <string name="pair_import">Импортирай шифрован отговор</string>
+    <string name="pair_verify">Провери отпечатъка на публичния ключ на сървъра. Сравни отпечатъка на шифрования отговор преди потвърждение.</string>
+    <string name="pair_confirm">Отпечатъците съвпадат · провери и запази</string>
+    <string name="pair_sleep">%1$d ч %2$d мин</string>
+    <string name="pair_nutrition_history">Последни записи · %1$d/7 дни</string>
+</resources>

@@ -23,16 +23,34 @@ internal suspend fun <T> withArchiveVpn(
         revoked.set(true)
         dispatcher.cancelAll()
     }
-    fun valid(address: InetAddress? = null) = !revoked.get() && vpn.usable(address)
-    val listener = vpn.watch(::revoke)
+    fun valid(address: InetAddress? = null): Boolean {
+        if (revoked.get()) return false
+        return try {
+            vpn.usable(address)
+        } catch (_: SecurityException) {
+            revoke()
+            false
+        } catch (_: IllegalStateException) {
+            revoke()
+            false
+        }
+    }
+    var listener: AutoCloseable? = null
     try {
+        listener = vpn.watch(::revoke)
         if (!valid()) throw Problem(Status.VPN)
         val client = base.newBuilder().dispatcher(dispatcher).connectionPool(pool)
             .proxy(Proxy.NO_PROXY).socketFactory(vpn.sockets)
             .dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> {
                     if (hostname != host || !valid()) throw UnknownHostException()
-                    val addresses = vpn.resolve(hostname).filter { valid(it) }
+                    val addresses = try {
+                        vpn.resolve(hostname).filter { valid(it) }
+                    } catch (_: SecurityException) {
+                        emptyList()
+                    } catch (_: IllegalStateException) {
+                        emptyList()
+                    }
                     if (addresses.isEmpty()) {
                         revoke()
                         throw UnknownHostException()
@@ -50,11 +68,26 @@ internal suspend fun <T> withArchiveVpn(
                 chain.proceed(chain.request())
             }.build()
         return block(client).also { if (!valid()) throw Problem(Status.VPN) }
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
     } catch (problem: Problem) {
         if (problem.status == Status.NETWORK && !valid()) throw Problem(Status.VPN)
         throw problem
+    } catch (_: SecurityException) {
+        throw Problem(Status.VPN)
+    } catch (_: IllegalStateException) {
+        throw Problem(Status.VPN)
     } finally {
-        listener.close()
+        revoke()
+        try {
+            listener?.close()
+        } catch (_: SecurityException) {
+            // Access may have been withdrawn during the request.
+        } catch (_: IllegalArgumentException) {
+            // Callback already removed by the system.
+        } catch (_: IllegalStateException) {
+            // Network service is shutting down.
+        }
         pool.evictAll()
     }
 }

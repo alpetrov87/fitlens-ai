@@ -1,0 +1,17 @@
+<resources>
+    <string name="home_no_activity">Няма завършена активност в локалната история</string>
+    <string name="home_progress">Моят прогрес</string>
+    <string name="home_progress_detail">Подробен тренировъчен анализ</string>
+    <string name="home_goal">Цел / Състезание</string>
+    <string name="home_goal_setup">Тренировъчни цели и настройки</string>
+    <string name="home_daily_stats">Дневна статистика</string>
+    <string name="home_expanded">Разгънато</string>
+    <string name="home_collapsed">Сгънато</string>
+    <string name="home_daily_distance">Дневно разстояние · %1$s км</string>
+    <string name="home_food">Хранителен дневник и хранене</string>
+    <string name="home_compare_local">Сравни локални активности от Garmin</string>
+    <string name="home_local_period">Локален кеш от Garmin · %1$s – %2$s (включва днес)</string>
+    <string name="home_last_sync">Последна синхронизация с Garmin · %1$s</string>
+    <string name="home_progress_totals">Записано време за тренировки (мин) · %1$s · Активности · %2$s</string>
+    <string name="home_share_note">Дял от известната продължителност по спортове. При закръгляне сборът може да се различава от 100%.</string>
+</resources>

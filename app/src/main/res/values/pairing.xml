@@ -1,0 +1,11 @@
+<resources>
+    <string name="pair_device">Pair device</string>
+    <string name="pair_account">Reader account label</string>
+    <string name="pair_generate">Generate public request</string>
+    <string name="pair_export">Export public request</string>
+    <string name="pair_import">Import encrypted response</string>
+    <string name="pair_verify">Verify the public key fingerprint on the server. Compare the encrypted response fingerprint before accepting.</string>
+    <string name="pair_confirm">Fingerprints match · test and save</string>
+    <string name="pair_sleep">%1$d h %2$d min</string>
+    <string name="pair_nutrition_history">Recent diary · %1$d/7 days</string>
+</resources>

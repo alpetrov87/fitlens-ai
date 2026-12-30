@@ -18,7 +18,10 @@ import java.util.Locale
 
 @Composable
 internal fun BalanceScreen(plan: WinterPlan, signals: Signals, now: ZonedDateTime, calendar: () -> Unit, activity: (Long) -> Unit) {
-    if (com.fitlens.ai.archive.ArchivePanel() != null) return
+    if (com.fitlens.ai.archive.ArchivePanel() != null) {
+        ComparisonEntry(signals.activities)
+        return
+    }
     var days by rememberSaveable { mutableIntStateOf(7) }
     val today = now.toLocalDate()
     val balance = trainingBalance(plan, signals, today, days)
@@ -35,6 +38,7 @@ internal fun BalanceScreen(plan: WinterPlan, signals: Signals, now: ZonedDateTim
     val volume = (days - 1 downTo 0).map { offset ->
         observed[today.minusDays(offset.toLong())]?.mapNotNull(RecordedActivity::seconds)?.takeIf { it.isNotEmpty() }?.sum()?.div(60)
     }
+    LocalActivityInsights(signals.activities, days, today)
     SectionHeader(label("Training volume", "Тренировъчен обем"), metric(balance.total, min))
     if (volume.any { it != null }) TrendChart(volume) else EmptyState(label("No recorded duration in this period.", "Няма записана продължителност за периода."))
     SectionHeader(label("Last seven days", "Последните седем дни"))
@@ -93,7 +97,7 @@ internal fun RecoveryScreen(signals: Signals, now: ZonedDateTime, readiness: Rea
     if (connected) OutlinedButton(onClick = sync, enabled = !syncing) {
         Text(if (syncing) label("Syncing…", "Синхронизиране…") else label("Refresh Garmin data", "Обнови Garmin данните"))
     }
-    PeriodSelector(listOf(7, 28), days, { "$it " + label("days", "дни") }) { days = it }
+    PeriodSelector(listOf(7, 28, 90), days, { "$it " + label("days", "дни") }) { days = it }
     val rows = signals.recoveryDays.associateBy { it.date }
     val dates = (days - 1 downTo 0).map { now.toLocalDate().minusDays(it.toLong()).toString() }
     val metrics = listOf(

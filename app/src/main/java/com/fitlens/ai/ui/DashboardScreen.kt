@@ -31,6 +31,7 @@ import com.fitlens.ai.R
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.fitlens.ai.data.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -79,6 +80,8 @@ fun DashboardScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
+            val iconsOnly = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f ||
+                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 listOf(Triple("home", com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_092), Icons.Default.Home),
                     Triple("calendar", com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.ui_034), Icons.Default.DateRange),
@@ -86,18 +89,22 @@ fun DashboardScreen(
                     Triple("mfp", "MFP", Icons.Default.Restaurant),
                     Triple("settings", com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.ui_000), Icons.Default.Settings)).forEach { (key, title, icon) ->
                     NavigationBarItem(selected = page == key, onClick = { page = key },
-                        icon = { Icon(icon, contentDescription = null) }, label = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
+                        icon = { Icon(icon, contentDescription = if (iconsOnly) title else null) },
+                        label = if (iconsOnly) null else ({
+                            Text(title, fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }))
                 }
             }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             val snow = if (winterEnabled) Modifier.headerSnow() else Modifier
-            Row(Modifier.fillMaxWidth().then(snow).padding(horizontal = 24.dp, vertical = 16.dp),
+            Row(Modifier.fillMaxWidth().then(snow).padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Image(painterResource(R.drawable.fitlens_logo), contentDescription = null,
                     modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.small))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val wordmarkInk = MaterialTheme.colorScheme.onBackground
                     val wordmarkAccent = MaterialTheme.colorScheme.secondary
                     Text(androidx.compose.ui.text.buildAnnotatedString {
@@ -109,7 +116,6 @@ fun DashboardScreen(
                     Text(androidx.compose.ui.res.stringResource(R.string.brand_legacy),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Spacer(Modifier.weight(1f))
                 val modeTitle = stringResource(R.string.winter_mode)
                 val modeTint = if (winterEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Surface(shape = MaterialTheme.shapes.small,
@@ -127,7 +133,11 @@ fun DashboardScreen(
             if (garminBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             pageState.SaveableStateProvider(page) {
                 when (page) {
-                    "mfp" -> MfpScreen()
+                    "mfp" -> MfpScreen { (state as? DashboardState.Ready)?.dashboard?.let { NutritionBackup(it) } }
+                    "progress", "goals" -> com.fitlens.ai.winter.ui.WinterScreen(listOf(state, historyBusy, winterEnabled),
+                        garminConnected, historyBusy, onSyncWinterHistory,
+                        entry = if (page == "progress") com.fitlens.ai.winter.ui.WinterRoute.BALANCE else com.fitlens.ai.winter.ui.WinterRoute.SETTINGS,
+                        exit = { page = "home" })
                     "winter" -> com.fitlens.ai.winter.ui.WinterScreen(listOf(state, historyBusy, winterEnabled), garminConnected, historyBusy, onSyncWinterHistory)
                     "weekly_plan" -> com.fitlens.ai.winter.ui.WinterScreen(listOf(state, historyBusy, winterEnabled),
                         garminConnected, historyBusy, onSyncWinterHistory,
@@ -136,10 +146,10 @@ fun DashboardScreen(
                     "calendar" -> CalendarScreen(calendar, onAddEvent, onImportEventLink, onDeleteEvent, onRetryCalendar, catalogue, onLoadRaceCalendar)
                     "settings" -> SettingsScreen(garminConnected, garminBusy, onConnectGarmin, onSyncGarmin,
                         onDisconnectGarmin, onImport, onClearImports, historyBusy, historyCount, onSyncHistory)
-                    else -> HomeScreen(state, garminConnected, garminBusy, calendar.events, onSyncGarmin,
+                    else -> HomeDashboard(state, garminConnected, garminBusy, calendar.events, onSyncGarmin,
                         onRefresh, { page = "settings" }, { page = "calendar" }, historyBusy,
                         reportBusy, shareReport, onPrepareChatGptReport, onOpenChatGpt, onDismissShareReport, { page = "mfp" }, { page = "winter" },
-                        { pageState.removeState("weekly_plan"); page = "weekly_plan" })
+                        { pageState.removeState("weekly_plan"); page = "weekly_plan" }, { page = "progress" }, { page = "goals" })
                 }
             }
         }
@@ -166,89 +176,102 @@ private fun Modifier.headerSnow(): Modifier {
 }
 
 @Composable
-private fun HomeScreen(
+internal fun HomeDashboard(
     state: DashboardState, connected: Boolean, busy: Boolean, events: List<CalendarEvent>,
     onSync: () -> Unit, onRefresh: () -> Unit, onSettings: () -> Unit, onCalendar: () -> Unit,
     historyBusy: Boolean, reportBusy: Boolean, shareReport: String?,
-    onPrepareReport: (CalendarEvent?, Boolean) -> Unit, onOpenChatGpt: (String) -> Unit, onDismissShareReport: () -> Unit, onMfp: () -> Unit, onWinter: () -> Unit, onWeeklyPlan: () -> Unit,
+    onPrepareReport: (CalendarEvent?, Boolean) -> Unit, onOpenChatGpt: (String) -> Unit, onDismissShareReport: () -> Unit, onMfp: () -> Unit, onWinter: () -> Unit, onWeeklyPlan: () -> Unit, onProgress: () -> Unit, onGoals: () -> Unit,
 ) {
-    var showGarminNutrition by rememberSaveable { mutableStateOf(false) }
+    var reportExpanded by remember { mutableStateOf(false) }
     var eventMenu by remember { mutableStateOf(false) }
     var selectedEventId by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)
         .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+        val todayLabel = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()))
+        if (largeText) Text(todayLabel, style = MaterialTheme.typography.titleSmall)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())),
+            val session = androidx.lifecycle.viewmodel.compose.viewModel<com.fitlens.ai.archive.ArchiveViewModel>().session
+            val source by session.state.collectAsState()
+            if (!largeText) Text(todayLabel,
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f))
-            IconButton(onClick = if (connected) onSync else onSettings, enabled = !busy && !historyBusy) {
-                Icon(if (connected) Icons.Default.Sync else Icons.Default.Link,
-                    contentDescription = androidx.compose.ui.res.stringResource(if (connected) R.string.ui_002 else R.string.ui_016))
+            if (source.selected) Text(when (source.status) {
+                com.fitlens.ai.archive.Status.VPN -> stringResource(R.string.home_vpn_off)
+                com.fitlens.ai.archive.Status.OK -> "bAIr · " + androidx.compose.ui.res.stringArrayResource(R.array.archive_status)[source.status.ordinal]
+                else -> androidx.compose.ui.res.stringArrayResource(R.array.archive_status)[source.status.ordinal]
+            },
+                Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            IconButton(onClick = if (source.selected) ({ session.refresh() }) else if (connected) onSync else onSettings, enabled = !busy && !historyBusy) {
+                Icon(if (connected || source.selected) Icons.Default.Sync else Icons.Default.Link,
+                    contentDescription = stringResource(if (source.selected) R.string.archive_refresh else if (connected) R.string.ui_002 else R.string.ui_016))
             }
         }
         com.fitlens.ai.winter.ui.TodayPlanCard(onWeeklyPlan)
-        OutlinedButton(onClick = onWinter) { Text(androidx.compose.ui.res.stringResource(R.string.winter_nav)) }
-        when (state) {
-            DashboardState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            DashboardState.Error -> InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_095), Icons.Default.Info) {
-                TextButton(onClick = onRefresh) { Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_017)) }
-            }
-            is DashboardState.Ready -> {
-                val data = state.dashboard
-                Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Default.DirectionsWalk, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("%,d".format(data.activity.steps), style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                            Text(com.fitlens.ai.data.LocalizedText.get(R.string.steps), style = MaterialTheme.typography.labelSmall)
-                            data.activityDate?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("%.1f km".format(data.activity.distanceKm), style = MaterialTheme.typography.titleMedium)
-                            Text("${data.activity.activeMinutes} ${androidx.compose.ui.res.stringResource(R.string.home_minutes)}", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
+        val data = (state as? DashboardState.Ready)?.dashboard
+        val cached = rememberHomeSignals(state, busy, historyBusy)
+        val latest = cached?.activities?.maxWithOrNull(compareBy({ it.date }, { it.startedAt }, { it.id }))
+        val next = events.filter { it.date >= LocalDate.now().toString() }.minByOrNull { it.date }
+        if (next != null) TextButton(onClick = onCalendar) {
+            Text(stringResource(R.string.home_goal) + " · ${next.title} · ${homeDate(next.date)}")
+        }
+        TodayHealthOverview(data?.recovery, onWinter)
+        val selectedSource by androidx.lifecycle.viewmodel.compose.viewModel<com.fitlens.ai.archive.ArchiveViewModel>().session.state.collectAsState()
+        val archive = when {
+            !selectedSource.selected -> null
+            selectedSource.result == null -> ""
+            else -> "archive"
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.home_progress), style = MaterialTheme.typography.titleMedium)
+                com.fitlens.ai.archive.ArchivePanel(compact = true)
+                if (archive == null) LocalHomeProgress(cached)
+                if (largeText) {
+                    TextButton(onClick = onProgress) { Text(stringResource(R.string.home_progress_detail)) }
+                    if (next == null) TextButton(onClick = onGoals) { Text(stringResource(R.string.home_goal_setup)) }
+                } else Row {
+                    TextButton(onClick = onProgress, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_progress_detail)) }
+                    if (next == null) TextButton(onClick = onGoals, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_goal_setup)) }
                 }
-                GarminWellnessCard()
-                MfpHomeCard(onOpenDiary = onMfp)
-                TextButton(onClick = { showGarminNutrition = !showGarminNutrition }, contentPadding = PaddingValues(0.dp)) {
-                    Text(androidx.compose.ui.res.stringResource(R.string.mh_garmin_backup))
-                    Icon(if (showGarminNutrition) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
-                }
-                if (showGarminNutrition) InfoCard("Garmin · " + com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_099), Icons.Default.Restaurant) {
-                    if (data.garminNutrition != null) {
-                        if (data.garminNutritionStatus == "unavailable") Text(androidx.compose.ui.res.stringResource(R.string.nutrition_cached), style = MaterialTheme.typography.bodySmall)
-                        GarminNutritionContent(data.garminNutrition)
-                    } else {
-                        Text(androidx.compose.ui.res.stringResource(R.string.nutrition_unavailable), style = MaterialTheme.typography.bodySmall)
-                        data.garminCaloriesConsumed?.let {
-                            Text(com.fitlens.ai.data.LocalizedText.format(R.string.dynamic_011, it))
-                        }
-                    }
-                }
-                Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_020), style = MaterialTheme.typography.titleLarge)
-                if (data.garminActivities.isEmpty()) {
-                    InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_103), Icons.Default.DirectionsRun) {
-                        Text(if (connected) com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_104)
-                            else com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_105))
-                    }
-                }
-                data.garminActivities.forEach { activity -> ActivityCard(activity) }
             }
         }
-        val next = events.firstOrNull { it.date >= LocalDate.now().toString() }
-        InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_106), Icons.Default.Event) {
-            if (next == null) Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_021))
-            else {
-                Text(next.title, style = MaterialTheme.typography.titleLarge)
-                Text("${next.date}${next.time.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()} · ${sportLabel(next.sport)}")
+        MfpHomeCard(onOpenDiary = onMfp)
+        if (latest != null) {
+            Surface(onClick = onProgress, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DirectionsRun, null)
+                    Column(Modifier.weight(1f)) {
+                        Text(latest.name.ifBlank { latest.sport?.let { com.fitlens.ai.winter.ui.sportName(it) }.orEmpty() }
+                            .ifBlank { stringResource(R.string.archive_unknown) }, style = MaterialTheme.typography.titleSmall)
+                        Text(listOfNotNull(latest.date.format(DateTimeFormatter.ofPattern("d MMM")), latest.sport?.let { com.fitlens.ai.winter.ui.sportName(it) },
+                            latest.seconds?.let { "%.1f %s".format(it / 60, stringResource(R.string.insight_minutes)) },
+                            latest.distanceMeters?.let { "%.1f km".format(it / 1000) }).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
-            TextButton(onClick = onCalendar) { Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_022)) }
         }
-        val archive = com.fitlens.ai.archive.ArchivePanel()
-        InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_107), Icons.Default.AutoAwesome) {
+        com.fitlens.ai.winter.ui.ComparisonEntry(cached?.activities.orEmpty())
+        DailyStatistics {
+            when {
+                state == DashboardState.Loading -> CircularProgressIndicator()
+                state == DashboardState.Error -> TextButton(onClick = onRefresh) { Text(stringResource(R.string.ui_017)) }
+                data != null -> {
+                    Text(stringResource(R.string.steps) + " · " + data.activity.steps)
+                    Text(stringResource(R.string.home_daily_distance, "%.1f".format(data.activity.distanceKm)))
+                    Text(stringResource(R.string.home_minutes) + " · " + data.activity.activeMinutes)
+                    data.activityDate?.let { Text(homeDate(it)) }
+                    GarminWellnessCard(includeRecovery = false)
+                    data.garminActivities.forEach { ActivityCard(it) }
+                }
+            }
+        }
+        TextButton(onClick = { reportExpanded = !reportExpanded }) {
+            Text(stringResource(R.string.extra_111))
+        }
+        if (reportExpanded) InfoCard(com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_107), Icons.Default.AutoAwesome) {
             Text(stringResource(if (archive == null) R.string.extra_108 else R.string.archive_context))
             if (!connected && archive == null) {
                 Text(androidx.compose.ui.res.stringResource(com.fitlens.ai.R.string.ui_023))

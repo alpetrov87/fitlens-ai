@@ -27,6 +27,7 @@
     <string name="archive_local">Локално</string>
     <string name="archive_days">%1$d дни</string>
     <string name="archive_refresh">Обнови архива</string>
+    <string name="archive_live_unavailable">Архивът е достъпен. Данните на живо са временно недостъпни.</string>
     <string name="archive_context">Следва локален контекст (Garmin, план, състезания и хранене). За историческите суми използвай архива по-горе. Не събирай припокриващи се записи.</string>
     <string-array name="archive_status">
         <item>Няма връзка</item>
@@ -40,6 +41,21 @@
         <item>Лимит на заявките</item>
         <item>Защитеното хранилище е недостъпно</item>
         <item>Свържете VPN с маршрут до сървъра и обновете отново.</item>
+        <item>Недостатъчни права за четене</item>
+        <item>Сървърът не поддържа кодове. Използвайте Разширени.</item>
+        <item>Кодът е невалиден, изтекъл или вече използван.</item>
+        <item>Сървърът върна невалидни данни за достъп.</item>
+        <item>Достъпът за четене е изтекъл. Свържете сървъра отново.</item>
+    </string-array>
+    <string name="pair_retry_new">Преди следващия опит поискайте нов код.</string>
+    <string-array name="pair_stages">
+        <item>Проверете адреса и формата на кода</item>
+        <item>Проверете VPN връзката</item>
+        <item>Проверка на кода</item>
+        <item>Проверка на получения достъп</item>
+        <item>Проверка на възможностите на сървъра</item>
+        <item>Четене на историята</item>
+        <item>Запис в защитеното хранилище</item>
     </string-array>
     <string-array name="archive_units">
         <item>мин</item>
@@ -78,4 +94,8 @@
         <item>Неизвестен спорт</item>
     </string-array>
     <string name="archive_unsupported">Неподдържани в текущите данни · %1$s. Архивните стойности са независими.</string>
+    <string name="home_leading_sport">Най-много записано време · %1$s</string>
+    <string name="home_recovery">Възстановяване</string>
+    <string name="home_missing_time">Няма достатъчно записано време за сравнение.</string>
+    <string name="home_vpn_off">Проверете VPN</string>
 </resources>

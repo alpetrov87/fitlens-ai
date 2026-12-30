@@ -16,11 +16,16 @@ internal data class Window(val days: Int, val end: LocalDate, val zone: ZoneId) 
 
 internal data class Measure(val value: Double?, val valid: Int, val missing: Int)
 internal data class Totals(val count: Int?, val timer: Measure, val distance: Measure, val ascent: Measure)
+internal sealed interface LiveCapabilities {
+    data class Available(val unsupported: Set<String>) : LiveCapabilities
+    data object Unavailable : LiveCapabilities
+}
+
 internal data class Archive(
     val window: Window, val activities: Int, val wellness: Int, val latest: Instant?,
     val overall: Totals, val groups: Map<String, Totals>,
     val sleep: Measure, val hrv: Measure, val rhr: Measure,
-    val unsupportedLive: Set<String>? = null,
+    val live: LiveCapabilities? = null,
 )
 
 private fun JSONObject.integer(key: String) = (get(key) as Int).also { require(it >= 0) }

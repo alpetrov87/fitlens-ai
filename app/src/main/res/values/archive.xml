@@ -27,6 +27,7 @@
     <string name="archive_local">Local</string>
     <string name="archive_days">%1$d days</string>
     <string name="archive_refresh">Refresh archive</string>
+    <string name="archive_live_unavailable">Archive available. Live data is temporarily unavailable.</string>
     <string name="archive_context">Local context follows (Garmin, plan, races and nutrition). Use the archive above for historical totals. Do not add overlapping records.</string>
     <string-array name="archive_status">
         <item>Disconnected</item>
@@ -40,6 +41,21 @@
         <item>Rate limited</item>
         <item>Secure storage unavailable</item>
         <item>Connect a VPN with a route to the backend, then refresh.</item>
+        <item>Недостатъчни права за четене</item>
+        <item>Сървърът не поддържа кодове. Използвайте Разширени.</item>
+        <item>Invalid, expired or already used code.</item>
+        <item>The server returned an invalid reader grant.</item>
+        <item>Reader access has expired. Pair again.</item>
+    </string-array>
+    <string name="pair_retry_new">Request a fresh code before trying again.</string>
+    <string-array name="pair_stages">
+        <item>Check the address and code format</item>
+        <item>Check the VPN connection</item>
+        <item>Redeeming code</item>
+        <item>Validating reader grant</item>
+        <item>Checking server capabilities</item>
+        <item>Reading history</item>
+        <item>Saving secure credentials</item>
     </string-array>
     <string-array name="archive_units">
         <item>min</item>
@@ -78,4 +94,8 @@
         <item>Unknown sport</item>
     </string-array>
     <string name="archive_unsupported">Unsupported in live data · %1$s. Archive values are independent.</string>
+    <string name="home_leading_sport">Most recorded time · %1$s</string>
+    <string name="home_recovery">Recovery</string>
+    <string name="home_missing_time">Insufficient recorded duration for comparison.</string>
+    <string name="home_vpn_off">Check VPN</string>
 </resources>

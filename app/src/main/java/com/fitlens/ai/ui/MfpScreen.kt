@@ -22,23 +22,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.*
 import com.fitlens.ai.R
 import com.fitlens.ai.data.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MfpScreen() {
+internal fun MfpScreen(backup: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { MfpHistoryStore(context) }
     val manager = remember { WorkManager.getInstance(context) }
@@ -48,26 +44,16 @@ internal fun MfpScreen() {
     var syncStatus by remember { mutableStateOf("") }
     var loginRequired by remember { mutableStateOf(false) }
     var needsReimport by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var today by remember { mutableStateOf(LocalDate.now()) }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(context, lifecycle) {
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            while (true) {
-                today = LocalDate.now()
-                val result = withContext(Dispatchers.IO) {
-                    val user = context.getSharedPreferences("mfp_experiment", Context.MODE_PRIVATE)
-                        .getString("username", store.account()).orEmpty()
-                    val work = manager.getWorkInfosForUniqueWork(MfpSyncWorker.NAME).get().maxByOrNull { item ->
-                        item.tags.firstOrNull { it.startsWith("mfp-start:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
-                    }
-                    Triple(user, store.days(user), work)
-                }
+    ObserveDiary(store, manager) { current, result, reimport ->
+                today = current
                 account = result.first
                 days = result.second
-                needsReimport = store.needsReimport(account)
+                needsReimport = reimport
                 val work = result.third
                 busy = work != null && !work.state.isFinished
                 loginRequired = work?.state == WorkInfo.State.FAILED && work.outputData.getString("error") == "login"
@@ -79,9 +65,6 @@ internal fun MfpScreen() {
                         else if (it.state == WorkInfo.State.FAILED && it.outputData.getString("error") == "date_mismatch") "\n" + context.getString(R.string.mfp_date_sync_mismatch)
                         else if (it.state == WorkInfo.State.FAILED) "\n" + context.getString(R.string.mfp_background_failed, it.outputData.getString("error").orEmpty()) else ""
                 }.orEmpty()
-                delay(2000)
-            }
-        }
     }
     val byDate = remember(days) { days.associateBy { it.date } }
     val data = byDate[selected]
@@ -89,6 +72,7 @@ internal fun MfpScreen() {
     val coverage = dates.count { it.toString() in byDate }
     val dateFormat = remember(Locale.getDefault()) { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        backup()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.mfp_diary_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -179,13 +163,9 @@ internal fun MfpScreen() {
         text = { Text(stringResource(R.string.mfp_incremental_consent)) },
         confirmButton = { TextButton(onClick = {
             confirm = false
-            val request = OneTimeWorkRequestBuilder<MfpSyncWorker>().addTag("mfp-start:${System.currentTimeMillis()}")
-                .setInputData(workDataOf("account" to account, "end" to today.toString(), "incremental" to true,
-                    "agent" to android.webkit.WebSettings.getDefaultUserAgent(context), "generation" to store.generation()))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-            manager.enqueueUniqueWork(MfpSyncWorker.NAME, ExistingWorkPolicy.KEEP, request)
-            busy = true
+            scope.launch {
+                if (!enqueueDiary(context, account, store, manager)) syncStatus = context.getString(R.string.mh_failed)
+            }
         }) { Text(stringResource(R.string.mfp_update_diary)) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.mfp_close)) } })
 }

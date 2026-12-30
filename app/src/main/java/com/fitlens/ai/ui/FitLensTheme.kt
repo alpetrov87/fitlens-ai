@@ -10,19 +10,19 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun FitLensTheme(darkTheme: Boolean = isSystemInDarkTheme(), winter: Boolean = false, content: @Composable () -> Unit) {
     val colors = if (darkTheme) darkColorScheme(
-        primary = Color(0xFFAACB98), onPrimary = Color(0xFF193B1D),
+        primary = Color(0xFFA6C995), onPrimary = Color(0xFF193B1D),
         primaryContainer = Color(0xFF2B4B30), onPrimaryContainer = Color(0xFFDEEDD2),
-        secondary = Color(0xFFFFB17A), onSecondary = Color(0xFF522300),
+        secondary = Color(0xFFFFAD76), onSecondary = Color(0xFF522300),
         secondaryContainer = Color(0xFF703407), onSecondaryContainer = Color(0xFFFFDBC2),
-        tertiary = Color(0xFFE5C16C), onTertiary = Color(0xFF3F2E00),
+        tertiary = Color(0xFFE9C36B), onTertiary = Color(0xFF3F2E00),
         tertiaryContainer = Color(0xFF594300), onTertiaryContainer = Color(0xFFFFE3A0),
-        background = Color(0xFF111A14), onBackground = Color(0xFFF0EEDD),
-        surface = Color(0xFF1A261D), onSurface = Color(0xFFF0EEDD),
-        surfaceVariant = Color(0xFF344237), onSurfaceVariant = Color(0xFFC5CCB9),
+        background = Color(0xFF111A21), onBackground = Color(0xFFF0EEDD),
+        surface = Color(0xFF192730), onSurface = Color(0xFFF0EEDD),
+        surfaceVariant = Color(0xFF192730), onSurfaceVariant = Color(0xFFC5CCB9),
         surfaceContainer = Color(0xFF1F2D23), surfaceContainerHigh = Color(0xFF2C3A2F),
-        surfaceContainerHighest = Color(0xFF344237), surfaceContainerLow = Color(0xFF17221A),
-        surfaceContainerLowest = Color(0xFF0D150F), surfaceTint = Color(0xFFAACB98),
-        outline = Color(0xFF929E88), outlineVariant = Color(0xFF3D4B3F),
+        surfaceContainerHighest = Color(0xFF192730), surfaceContainerLow = Color(0xFF17221A),
+        surfaceContainerLowest = Color(0xFF0D150F), surfaceTint = Color(0xFFA6C995),
+        outline = Color(0xFF929E88), outlineVariant = Color(0xFF30434C),
         inverseSurface = Color(0xFFE5E9DF), inverseOnSurface = Color(0xFF2A352C), inversePrimary = Color(0xFF355B35),
     ) else lightColorScheme(
         primary = Color(0xFF355B35), onPrimary = Color.White,
@@ -38,7 +38,7 @@ fun FitLensTheme(darkTheme: Boolean = isSystemInDarkTheme(), winter: Boolean = f
         surfaceContainerHighest = Color(0xFFE3E2D1), surfaceContainerLow = Color(0xFFFCF9EF),
         surfaceContainerLowest = Color(0xFFFFFFFF), surfaceTint = Color(0xFF355B35),
         outline = Color(0xFF7B8775), outlineVariant = Color(0xFFDADCCB),
-        inverseSurface = Color(0xFF24352A), inverseOnSurface = Color(0xFFF2F4E6), inversePrimary = Color(0xFFAACB98),
+        inverseSurface = Color(0xFF24352A), inverseOnSurface = Color(0xFFF2F4E6), inversePrimary = Color(0xFFA6C995),
     )
     val seasonalColors = when {
         winter && darkTheme -> colors.copy(
@@ -56,6 +56,6 @@ fun FitLensTheme(darkTheme: Boolean = isSystemInDarkTheme(), winter: Boolean = f
         else -> colors
     }
     MaterialTheme(colorScheme = seasonalColors, shapes = Shapes(
-        small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(20.dp), large = RoundedCornerShape(28.dp),
+        small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(28.dp),
     ), content = content)
 }
