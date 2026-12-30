@@ -31,6 +31,7 @@ import com.fitlens.ai.R
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.fitlens.ai.data.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -79,6 +80,8 @@ fun DashboardScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
+            val iconsOnly = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f ||
+                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 listOf(Triple("home", com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.extra_092), Icons.Default.Home),
                     Triple("calendar", com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.ui_034), Icons.Default.DateRange),
@@ -86,7 +89,11 @@ fun DashboardScreen(
                     Triple("mfp", "MFP", Icons.Default.Restaurant),
                     Triple("settings", com.fitlens.ai.data.LocalizedText.get(com.fitlens.ai.R.string.ui_000), Icons.Default.Settings)).forEach { (key, title, icon) ->
                     NavigationBarItem(selected = page == key, onClick = { page = key },
-                        icon = { Icon(icon, contentDescription = null) }, label = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
+                        icon = { Icon(icon, contentDescription = if (iconsOnly) title else null) },
+                        label = if (iconsOnly) null else ({
+                            Text(title, fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }))
                 }
             }
         },
@@ -186,11 +193,15 @@ internal fun HomeDashboard(
             Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f))
-            if (source.selected) Text(androidx.compose.ui.res.stringArrayResource(R.array.archive_status)[source.status.ordinal],
+            if (source.selected) Text(when (source.status) {
+                com.fitlens.ai.archive.Status.VPN -> stringResource(R.string.home_vpn_off)
+                com.fitlens.ai.archive.Status.OK -> "bAIr · " + androidx.compose.ui.res.stringArrayResource(R.array.archive_status)[source.status.ordinal]
+                else -> androidx.compose.ui.res.stringArrayResource(R.array.archive_status)[source.status.ordinal]
+            },
                 Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
             IconButton(onClick = if (source.selected) ({ session.refresh() }) else if (connected) onSync else onSettings, enabled = !busy && !historyBusy) {
                 Icon(if (connected || source.selected) Icons.Default.Sync else Icons.Default.Link,
-                    contentDescription = androidx.compose.ui.res.stringResource(if (connected) R.string.ui_002 else R.string.ui_016))
+                    contentDescription = stringResource(if (source.selected) R.string.archive_refresh else if (connected) R.string.ui_002 else R.string.ui_016))
             }
         }
         com.fitlens.ai.winter.ui.TodayPlanCard(onWeeklyPlan)

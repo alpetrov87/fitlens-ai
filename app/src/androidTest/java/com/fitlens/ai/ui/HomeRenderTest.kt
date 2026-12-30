@@ -38,6 +38,7 @@ class HomeRenderTest {
         val scale = mutableFloatStateOf(1f)
         ui.setContent {
             CompositionLocalProvider(LocalContext provides context,
+                androidx.compose.ui.platform.LocalConfiguration provides context.resources.configuration,
                 LocalDensity provides Density(LocalDensity.current.density, scale.floatValue)) {
                 FitLensTheme(darkTheme = dark.value) {
                     DashboardScreen(DashboardState.Ready(Dashboard(ActivitySummary(4520, 32, 3.2),
@@ -83,10 +84,12 @@ class HomeRenderTest {
         val label = context.getString(R.string.pair_nutrition_history, 5)
         ui.waitUntil(12000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(label).performScrollTo().performClick()
-        ui.onNodeWithText("kcal · 5/7").performScrollTo()
+        ui.onNodeWithText("kcal · 5/7").assertExists()
+        ui.onNodeWithText(context.getString(R.string.mh_diary)).performScrollTo()
         capture("nutrition")
         ui.onNodeWithText(context.getString(R.string.home_daily_stats)).performScrollTo().performClick()
-        ui.onNodeWithText(context.getString(R.string.home_minutes), substring = true).performScrollTo()
+        ui.onNodeWithText(context.getString(R.string.home_minutes) + " · 32").assertExists()
+        ui.onNodeWithText(context.getString(R.string.extra_111)).performScrollTo()
         capture("stats")
     }
 }

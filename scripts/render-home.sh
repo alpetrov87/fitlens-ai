@@ -12,5 +12,6 @@ for size in 720x1600 824x1830 640x1440 1600x720; do
   for image in $(adb shell run-as com.fitlens.ai ls files | grep '\.png$'); do
     adb exec-out run-as com.fitlens.ai cat "files/$image" >"renders/$size-$image"
   done
-  grep -q 'OK (1 test)' "renders/$size.txt"
+  if ! grep -q "OK (1 test)" "renders/$size.txt"; then failed=1; fi
 done
+exit "${failed:-0}"
