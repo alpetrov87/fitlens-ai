@@ -27,6 +27,8 @@ internal class ArchiveSession(
     private val load: suspend (Connection, Window, Boolean) -> Archive,
 ) {
     val state = MutableStateFlow(ArchiveState(status = Status.BUSY))
+    var pairingDiagnostic: Diagnostic? = null
+        private set
     private var connection: Connection? = null
     private var request: Job? = null
     private var generation = 0L
@@ -38,7 +40,10 @@ internal class ArchiveSession(
         scope.launch {
             try {
                 connection = withContext(Dispatchers.IO) { store.read() }
-                state.value = if (connection == null) ArchiveState() else ArchiveState(true, requireVpn = connection!!.requireVpn, status = Status.READY)
+                state.value = connection?.let { saved ->
+                    val expired = saved.deadline?.let { it <= Instant.now() } == true
+                    ArchiveState(true, requireVpn = saved.requireVpn, status = if (expired) Status.EXPIRED else Status.READY)
+                } ?: ArchiveState()
             } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) {
                 state.value = ArchiveState(status = Status.STORAGE)
             } finally { writing = false }
@@ -71,26 +76,33 @@ internal class ArchiveSession(
 
     suspend fun validatePairing(active: () -> Boolean, decode: suspend () -> Connection): Status {
         if (writing) return Status.BUSY
+        pairingDiagnostic = null
         if (state.value.until?.isAfter(Instant.now()) == true) return Status.LIMITED
         writing = true
         generation++
         request?.cancel()
         if (state.value.status == Status.BUSY) state.value = state.value.copy(status = Status.READY)
+        var stage = Stage.INPUT
         try {
             val next = withContext(Dispatchers.IO) { decode() }
+            next.checkCommit()
+            stage = Stage.CAPABILITIES
             val window = Window(state.value.days, LocalDate.now(next.zone).minusDays(1), next.zone)
             val result = withContext(Dispatchers.IO) { load(next, window, true) }
             currentCoroutineContext().ensureActive()
-            if (result.unsupportedLive == null) return Status.UNAVAILABLE
+            if (result.unsupportedLive == null) throw Problem(Status.UNAVAILABLE)
             if (!active()) return Status.INVALID
+            stage = Stage.STORAGE
             withContext(NonCancellable) {
                 withContext(Dispatchers.IO) {
                     require(active())
-                    next.checkDeadline()
+                    next.checkCommit()
                     try {
                         store.write(next)
                     } catch (cancel: CancellationException) {
                         throw cancel
+                    } catch (failure: Problem) {
+                        throw failure
                     } catch (_: Exception) {
                         throw Problem(Status.STORAGE)
                     }
@@ -106,9 +118,12 @@ internal class ArchiveSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Problem) {
-            if (e.until != null) state.value = state.value.copy(until = e.until)
+            pairingDiagnostic = e.diagnostic ?: Diagnostic(if (e.status == Status.VPN) Stage.VPN else stage)
+            // A candidate server's rate limit must not block reads from the saved server.
+            if (e.until != null && connection == null) state.value = state.value.copy(until = e.until)
             return e.status
         } catch (_: Exception) {
+            pairingDiagnostic = Diagnostic(stage)
             return Status.INVALID
         } finally {
             writing = false

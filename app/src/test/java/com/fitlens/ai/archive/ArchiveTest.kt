@@ -205,14 +205,64 @@ class ArchiveTest {
             assertEquals("application/json", request.getHeader("Content-Type"))
             assertNull(request.getHeader("Authorization"))
             assertEquals("0123456789AB", JSONObject(request.body.readUtf8()).getString("code"))
-            for ((error, expected) in mapOf(400 to Status.INVALID, 404 to Status.UNSUPPORTED,
+            for ((error, expected) in mapOf(400 to Status.REJECTED, 404 to Status.UNSUPPORTED,
                 429 to Status.LIMITED, 503 to Status.UNAVAILABLE, 302 to Status.INVALID)) {
                 server.enqueue(MockResponse().setResponseCode(error).setHeader("Location", "/elsewhere"))
                 val failure = runCatching { client.redeem(origin, code) }.exceptionOrNull() as Problem
                 assertEquals(expected, failure.status)
             }
             assertEquals(6, server.requestCount)
+            server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(body))
+            suspend fun rejected(): Problem = runCatching { client.redeem(origin, code) }.exceptionOrNull() as Problem
+            assertEquals(Diagnostic(Stage.REDEEM, 503), rejected().diagnostic)
+            assertEquals(7, server.requestCount)
+            assertEquals(Diagnostic(Stage.GRANT, 200), rejected().diagnostic)
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json")
+                .setHeader("Cache-Control", "no-store").setBody(body + "x".repeat(1025)))
+            assertEquals(Status.MALFORMED, rejected().status)
+            val candidate = grant(origin, body)
+            val window = Window(7, end, candidate.zone)
+            suspend fun validationError(): Problem =
+                runCatching { client.load(candidate, window, true) }.exceptionOrNull() as Problem
+            server.enqueue(MockResponse().setResponseCode(403))
+            assertEquals(Diagnostic(Stage.CAPABILITIES, 403), validationError().diagnostic)
+            server.enqueue(MockResponse().setBody("""{"daily":true}"""))
+            server.enqueue(MockResponse().setResponseCode(429))
+            assertEquals(Diagnostic(Stage.HISTORY, 429), validationError().diagnostic)
+            repeat(11) { requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { rejected() }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            vpn.online = false
+            vpn.lost!!.invoke()
+            assertEquals(Status.VPN, withTimeout(5000) { pending.await() }.status)
+            assertNull(vpn.lost)
+            assertEquals(13, server.requestCount)
         }
+    }
+
+    @Test fun grantIsStrictAndDeadlineSurvivesRestart() = runBlocking {
+        val origin = "https://archive.invalid"
+        val token = "A_0-".repeat(10)
+        val expiry = "2099-12-01T04:05:06.123456Z"
+        val body = """{"version":1,"reader_token":"$token","timezone":"Europe/Sofia","expires_at":"$expiry"}"""
+        val saved = decodeConnection(encodeConnection(grant(origin, body)))
+        assertEquals(Instant.parse(expiry), saved.deadline)
+        assertTrue(saved.requireVpn && saved.token == token)
+        assertNull(decodeConnection(encodeConnection(Connection(origin, token, "UTC", true))).deadline)
+        for (invalid in listOf(
+            body.replace(":1,", ":1.0,"), body.replace(":1,", ":true,"), body.replace(":1,", ":\"1\","),
+            body.replace("{", """{"extra":1,"""), body.replace("{", """{"version":1,"""),
+            body.replace("Europe/Sofia", "Europe/Unknown"), body.replace("Europe/Sofia", "+01:00"),
+            body.replace(expiry, "2099-02-29T04:05:06Z"), body.replace("Z", "+00:00"),
+            body.replace(token, "a".repeat(129)), body.replace(token, "a".repeat(31)),
+            body.replace(token, token + "/"), body + "{}", body.dropLast(1) + ",}",
+        )) assertThrows(Exception::class.java) { grant(origin, invalid) }
+        val expired = decodeConnection(encodeConnection(Connection(origin, token, "UTC", true, Instant.EPOCH)))
+        val client = ArchiveClient(currentVpn = { error("Expired grant reached VPN selection") })
+        val failure = runCatching { client.load(expired, Window(7, end, expired.zone), true) }.exceptionOrNull()
+        assertEquals(Status.EXPIRED, (failure as Problem).status)
     }
 
     @Test fun originValidation() {
@@ -281,7 +331,7 @@ class ArchiveTest {
         val good = ready().result
         assertNotNull(good)
         assertEquals(1, calls)
-        assertEquals(Status.INVALID, session.validatePairing({ true }) {
+        assertEquals(Status.EXPIRED, session.validatePairing({ true }) {
             Connection("https://two.invalid", "second", zone.id, true, Instant.EPOCH)
         })
         assertSame(first, saved)

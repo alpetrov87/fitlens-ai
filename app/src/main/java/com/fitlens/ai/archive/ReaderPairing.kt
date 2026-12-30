@@ -47,7 +47,7 @@ internal class ReaderPairing(
         require(data.getString("account") == account)
         val deadline = data.get("exp")
         require((deadline is Int || deadline is Long) && (deadline as Number).toLong() in (now() + 1)..expires)
-        return Connection(target.url.toString(), data.getString("token"), target.zone.id, true, java.time.Instant.ofEpochSecond(deadline.toLong()))
+        return Connection(target.url.toString(), data.getString("token"), target.zone.id, true, invitationDeadline = java.time.Instant.ofEpochSecond(deadline.toLong()))
     }
 
     fun consume() { consumed = true }

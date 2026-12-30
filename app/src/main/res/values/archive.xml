@@ -42,6 +42,19 @@
         <item>Connect a VPN with a route to the backend, then refresh.</item>
         <item>Недостатъчни права за четене</item>
         <item>Сървърът не поддържа кодове. Използвайте Разширени.</item>
+        <item>Invalid, expired or already used code.</item>
+        <item>The server returned an invalid reader grant.</item>
+        <item>Reader access has expired. Pair again.</item>
+    </string-array>
+    <string name="pair_retry_new">Request a fresh code before trying again.</string>
+    <string-array name="pair_stages">
+        <item>Check the address and code format</item>
+        <item>Check the VPN connection</item>
+        <item>Redeeming code</item>
+        <item>Validating reader grant</item>
+        <item>Checking server capabilities</item>
+        <item>Reading history</item>
+        <item>Saving secure credentials</item>
     </string-array>
     <string-array name="archive_units">
         <item>min</item>

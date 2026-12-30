@@ -63,6 +63,7 @@ internal fun ArchiveSettings() {
             var code by remember { mutableStateOf("") }
             var server by remember(state.configured) { mutableStateOf(session.origin) }
             var outcome by remember { mutableStateOf<Status?>(null) }
+            var diagnostic by remember { mutableStateOf<Diagnostic?>(null) }
             var sending by remember { mutableStateOf(false) }
             if (!advanced) {
                 Text("Свържи сървър", style = MaterialTheme.typography.titleLarge)
@@ -75,21 +76,29 @@ internal fun ArchiveSettings() {
                     val secret = code
                     code = ""
                     sending = true
+                    outcome = null
+                    diagnostic = null
                     scope.launch {
                         try {
                             outcome = session.validatePairing({ true }) {
                                 ArchiveClient(currentVpn = OwnerVpn(context)::current).redeem(address, secret)
                             }
+                            diagnostic = session.pairingDiagnostic
                         } finally { sending = false }
                     }
                 }) { Text(if (sending) "Свързване…" else "Свържи") }
             }
             outcome?.let {
                 Text(stringArrayResource(R.array.archive_status)[it.ordinal])
-                if (it !in listOf(Status.OK, Status.UNSUPPORTED, Status.VPN))
-                    Text("Проверете адреса и VPN. Поискайте нов код.")
+                diagnostic?.let { detail ->
+                    val label = stringArrayResource(R.array.pair_stages)[detail.stage.ordinal]
+                    Text(label + (detail.http?.let { code -> " · HTTP $code" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (!advanced && it !in listOf(Status.OK, Status.UNSUPPORTED, Status.BUSY))
+                    Text(stringResource(R.string.pair_retry_new))
             }
-            TextButton(enabled = !sending, onClick = { code = ""; advanced = !advanced }) {
+            TextButton(enabled = !sending, onClick = { code = ""; diagnostic = null; outcome = null; advanced = !advanced }) {
                 Text(if (advanced) "Назад" else "Разширени")
             }
             if (advanced) {

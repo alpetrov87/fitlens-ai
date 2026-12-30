@@ -42,18 +42,18 @@ jobs:
         with:
           name: production-home
           path: renders
-      - name: Check signed upgrade from build 192 on the disposable emulator
+      - name: Check signed upgrade from build 209 on the disposable emulator
         if: github.event.pull_request.number == 19
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          baseline=52617671547
+          baseline=52720937757
           if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$baseline/artifacts" --jq '.artifacts[].expired' | grep -q false; then
             echo "::warning::Baseline APK expired, upgrade unverified"
             exit 0
           fi
-          gh run download "$baseline" -n fitlens-ai-debug-192 -D previous
+          gh run download "$baseline" -n fitlens-ai-debug-209 -D previous
           for i in {1..60}; do
             run=$(gh run list --workflow android.yml --event push --commit "$HEAD_SHA" --json databaseId,conclusion --jq '.[] | select(.conclusion=="success") | .databaseId' | head -1)
             if [ -n "$run" ]; then break; fi
