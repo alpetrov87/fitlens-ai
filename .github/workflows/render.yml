@@ -14,11 +14,11 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools emulator system-images;android-33;google_apis;x86_64'
       - run: |
           sudo chmod 666 /dev/kvm
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-          sdkmanager 'emulator' 'system-images;android-33;google_apis;x86_64'
           avdmanager create avd -n home -d pixel_5 -k 'system-images;android-33;google_apis;x86_64' <<< no
           "$ANDROID_HOME/emulator/emulator" -avd home -no-window -no-audio -no-snapshot -gpu swiftshader_indirect &
           adb wait-for-device
