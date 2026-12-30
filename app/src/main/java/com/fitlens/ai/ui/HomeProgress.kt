@@ -3,6 +3,7 @@ package com.fitlens.ai.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -10,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
@@ -88,26 +90,58 @@ internal fun TrainingTotals(seconds: Double?, count: Int?, meters: Double?) {
     }
 }
 
+internal data class SportPill(val index: Int, val left: Float, val width: Float, val height: Float)
+
+internal fun sportPills(shares: List<Double?>, width: Float, height: Float, gap: Float): List<SportPill> {
+    val positive = shares.indices.filter { (shares[it] ?: 0.0) > 0.0 }
+    val count = positive.size
+    if (count == 0 || width <= 0f || height <= 0f) return emptyList()
+
+    // On crowded tracks shrink both gaps and dots, leaving room for larger sports.
+    val spacing = minOf(gap, width / (6 * count))
+    val usable = width - spacing * (count - 1)
+    val diameter = minOf(height, usable / (count + 1))
+    val widths = FloatArray(shares.size)
+    var remaining = usable.toDouble()
+    var weight = positive.sumOf { shares[it]!! }
+    // Reserve the minimum only where necessary. Other widths keep their exact ratio.
+    for (index in positive.sortedBy { shares[it] }) {
+        val share = shares[index]!!
+        val length = maxOf(diameter.toDouble(), remaining * share / weight)
+        widths[index] = length.toFloat()
+        remaining -= length
+        weight -= share
+    }
+    var left = 0f
+    return positive.map { index ->
+        val length = minOf(widths[index], width - left)
+        SportPill(index, left, length, diameter).also { left += length + spacing }
+    }
+}
+
 @Composable
 internal fun SportDistribution(rows: List<Pair<String, Double?>>) {
     if (rows.isEmpty()) return
     val shares = sportShares(rows.map { it.second })
-    val colors = MaterialTheme.colorScheme.run { listOf(primary, tertiary, secondary, outline, inversePrimary) }
+    val colors = MaterialTheme.colorScheme.run { listOf(primary, tertiary, secondary, outline, onSurfaceVariant) }
     val unit = stringResource(R.string.insight_minutes)
     val unknown = stringResource(R.string.archive_unknown)
-    if (shares.any { it != null }) Canvas(Modifier.fillMaxWidth().height(28.dp)) {
-        var offset = 0f
-        shares.forEachIndexed { index, share ->
-            val width = size.width * (share ?: 0.0).toFloat()
-            if (width > 0) drawRect(colors[index % colors.size], Offset(offset, 0f), Size(width, size.height))
-            offset += width
+    if (shares.any { it != null }) Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+        for (pill in sportPills(shares, size.width, size.height, 3.dp.toPx())) {
+            val radius = minOf(pill.width, pill.height) / 2f
+            drawRoundRect(
+                color = colors[pill.index % colors.size],
+                topLeft = Offset(pill.left, (size.height - pill.height) / 2f),
+                size = Size(pill.width, pill.height),
+                cornerRadius = CornerRadius(radius, radius),
+            )
         }
     }
     rows.forEachIndexed { index, (sport, duration) ->
         val value = duration?.let { "%.1f %s".format(it, unit) } ?: unknown
         val percent = shares[index]?.let { " · %.1f%%".format(it * 100) }.orEmpty()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(top = 6.dp).size(10.dp).background(colors[index % colors.size]))
+            Box(Modifier.padding(top = 6.dp).size(10.dp).background(colors[index % colors.size], CircleShape))
             Text("$sport · $value$percent", Modifier.weight(1f))
         }
     }

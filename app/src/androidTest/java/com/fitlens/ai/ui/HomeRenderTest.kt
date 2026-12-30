@@ -65,8 +65,13 @@ class HomeRenderTest {
             Totals(n, Measure(seconds, n, 0), Measure(meters, n, 0), missing)
         val now = Instant.now()
         val archive = Archive(Window(7, today.minusDays(1), ZoneId.of("UTC")), 7, 6, now,
-            totals(4, 11100.0, 27300.0), mapOf("run" to totals(3, 8100.0, 22700.0),
-                "walk" to totals(1, 3000.0, 4600.0)), missing, missing, missing)
+            totals(7, 12000.0, 25100.0), mapOf(
+                "run" to totals(3, 8100.0, 22700.0),
+                "strength" to totals(1, 1800.0, 0.0),
+                "swim" to totals(1, 1200.0, 600.0),
+                "trail_run" to totals(1, 870.0, 1700.0),
+                "walk" to totals(1, 30.0, 100.0),
+            ), missing, missing, missing)
         ui.runOnIdle {
             empty.value = false
             session.state.value = ArchiveState(true, true, true, status = Status.OK, result = Retrieved(archive, now), last = now)
@@ -81,6 +86,15 @@ class HomeRenderTest {
             scale.floatValue = font
             capture("font-$font")
         }
+        val firstSport = context.resources.getStringArray(R.array.archive_sports).first()
+        for (font in listOf(2f, 1.3f, 1f)) {
+            scale.floatValue = font
+            ui.onNodeWithText("$firstSport · ", substring = true).performScrollTo()
+            capture("pills-$font")
+        }
+        dark.value = false
+        capture("pills-light")
+        dark.value = true
         ui.onNodeWithText(context.getString(R.string.home_progress_detail)).performScrollTo()
         capture("progress")
         val label = context.getString(R.string.pair_nutrition_history, 5)
