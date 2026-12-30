@@ -28,7 +28,9 @@ private fun StatusLine(state: ArchiveState) {
     if (state.configured) {
         Text(stringResource(if (state.requireVpn) R.string.archive_vpn else R.string.archive_https))
     }
-    Text(stringArrayResource(R.array.archive_status)[state.status.ordinal])
+    Text(if (state.status == Status.OK && state.result?.data?.live == LiveCapabilities.Unavailable)
+        stringResource(R.string.archive_live_unavailable)
+    else stringArrayResource(R.array.archive_status)[state.status.ordinal])
     if (state.status == Status.VPN || state.requireVpn && state.status == Status.NETWORK) {
         val context = LocalContext.current
         TextButton(onClick = {
@@ -155,8 +157,9 @@ private fun summaryText(result: Retrieved, offline: Boolean): String {
     val evidence = stringResource(R.string.archive_evidence, a.latest?.toString() ?: unknown, result.at.display())
     val warning = if (offline) stringResource(R.string.archive_offline) else ""
     val samples = stringResource(R.string.archive_samples)
+    val unsupportedKeys = (a.live as? LiveCapabilities.Available)?.unsupported.orEmpty()
     val unsupported = listOf("sleep_seconds", "hrv_ms", "rhr_bpm").mapIndexedNotNull { i, key ->
-        if (key in a.unsupportedLive.orEmpty()) labels[i + 3] else null
+        if (key in unsupportedKeys) labels[i + 3] else null
     }
     val notice = stringResource(R.string.archive_unsupported, unsupported.joinToString())
     fun format(m: Measure, index: Int, divisor: Double = 1.0): String {
@@ -213,6 +216,8 @@ internal fun ArchivePanel(compact: Boolean = false): String? {
         names[sports.indexOf(sport)] to totals.timer.value?.div(60)
     })
     if (compact) {
+        if (state.status == Status.OK && a.live == LiveCapabilities.Unavailable)
+            Text(stringResource(R.string.archive_live_unavailable), style = MaterialTheme.typography.labelSmall)
         val period = DateTimeFormatter.ofPattern("d MMM")
         Text("bAIr · ${a.window.start.format(period)} – ${a.window.end.format(period)}", style = MaterialTheme.typography.labelSmall)
         Text(stringResource(R.string.archive_last, result.at.display()), style = MaterialTheme.typography.labelSmall)

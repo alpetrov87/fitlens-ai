@@ -27,6 +27,7 @@
     <string name="archive_local">Локално</string>
     <string name="archive_days">%1$d дни</string>
     <string name="archive_refresh">Обнови архива</string>
+    <string name="archive_live_unavailable">Архивът е достъпен. Данните на живо са временно недостъпни.</string>
     <string name="archive_context">Следва локален контекст (Garmin, план, състезания и хранене). За историческите суми използвай архива по-горе. Не събирай припокриващи се записи.</string>
     <string-array name="archive_status">
         <item>Няма връзка</item>

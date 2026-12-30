@@ -27,6 +27,7 @@
     <string name="archive_local">Local</string>
     <string name="archive_days">%1$d days</string>
     <string name="archive_refresh">Refresh archive</string>
+    <string name="archive_live_unavailable">Archive available. Live data is temporarily unavailable.</string>
     <string name="archive_context">Local context follows (Garmin, plan, races and nutrition). Use the archive above for historical totals. Do not add overlapping records.</string>
     <string-array name="archive_status">
         <item>Disconnected</item>

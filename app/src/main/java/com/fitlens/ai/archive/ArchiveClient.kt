@@ -1,5 +1,8 @@
 package com.fitlens.ai.archive
 
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -59,6 +62,42 @@ private fun retryAfter(header: String?): Instant {
         .getOrDefault(now.plusSeconds(60))
 }
 
+private fun capabilityFields(body: String): Map<String, Any?> = buildMap {
+    JsonReader(body.reader()).use { reader ->
+        reader.strictness = Strictness.STRICT
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val name = reader.nextName()
+            require(!containsKey(name))
+            put(name, when (reader.peek()) {
+                JsonToken.BOOLEAN -> reader.nextBoolean()
+                JsonToken.STRING -> reader.nextString()
+                JsonToken.NUMBER -> requireNotNull(reader.nextString().toIntOrNull())
+                JsonToken.NULL -> {
+                    reader.nextNull()
+                    null
+                }
+                else -> throw IllegalArgumentException()
+            })
+        }
+        reader.endObject()
+        require(reader.peek() == JsonToken.END_DOCUMENT)
+    }
+}
+
+private fun capabilities(body: String): LiveCapabilities.Available {
+    val flags = capabilityFields(body).toMutableMap()
+    require(listOf("backend_version", "release_id").all { name ->
+        val value = flags.remove(name)
+        value == null || value is String
+    })
+    val version = flags.remove("api_version")
+    require(version == null || version == 1)
+    require(flags.isNotEmpty() && flags.values.all { it is Boolean })
+    val unsupported = setOf("sleep_seconds", "hrv_ms", "rhr_bpm").filterTo(mutableSetOf()) { flags[it] == false }
+    return LiveCapabilities.Available(unsupported)
+}
+
 // Even a 503 with Retry-After: 0 must never replay a single-use invitation.
 private class InvitationBody(payload: String) : RequestBody() {
     private val bytes = payload.toByteArray().also { require(it.size <= 128) }
@@ -104,30 +143,22 @@ internal class ArchiveClient(
     }
 
     private suspend fun read(http: OkHttpClient, connection: Connection, window: Window, test: Boolean): Archive {
-        var unsupported: Set<String>? = null
-        if (test) {
-            // The live snapshot can be unavailable while durable history is readable.
+        val live = if (test) {
             try {
                 val url = connection.url.newBuilder().addPathSegments("v1/capabilities").build()
                 val body = get(http, connection, url, Stage.CAPABILITIES)
-                val flags = parseSuccess(Stage.CAPABILITIES) {
-                    JSONObject(body).also { obj ->
-                        require(obj.length() > 0 && obj.keys().asSequence().all { obj.get(it) is Boolean })
-                    }
-                }
-                unsupported = setOf("sleep_seconds", "hrv_ms", "rhr_bpm").filterTo(mutableSetOf()) {
-                    flags.opt(it) == false
-                }
+                parseSuccess(Stage.CAPABILITIES) { capabilities(body) }
             } catch (failure: Problem) {
-                if (connection.requireVpn || failure.status != Status.UNAVAILABLE) throw failure
+                if (failure.status != Status.UNAVAILABLE || failure.diagnostic?.http != 503) throw failure
+                LiveCapabilities.Unavailable
             }
-        }
+        } else null
         val url = connection.url.newBuilder().addPathSegments("v1/history/summaries/${window.days}")
             .addQueryParameter("end_date", window.end.toString())
             .addQueryParameter("timezone", window.zone.id).build()
         val body = get(http, connection, url, Stage.HISTORY)
         connection.checkDeadline()
-        return parseSuccess(Stage.HISTORY) { parseArchive(body, window).copy(unsupportedLive = unsupported) }
+        return parseSuccess(Stage.HISTORY) { parseArchive(body, window).copy(live = live) }
     }
 
     private suspend fun get(http: OkHttpClient, c: Connection, url: HttpUrl, stage: Stage, payload: String? = null): String = suspendCancellableCoroutine { continuation ->
@@ -147,23 +178,36 @@ internal class ArchiveClient(
                     Result.success(response.use {
                         fun failure(status: Status, until: Instant? = null) =
                             Problem(status, until, Diagnostic(stage, it.code))
+                        val liveUnavailable = stage == Stage.CAPABILITIES && it.code == 503
                         when (it.code) {
                             400, 410 -> throw failure(if (payload != null) Status.REJECTED else Status.INVALID)
                             401 -> throw failure(Status.AUTH)
                             403 -> throw failure(Status.SCOPE)
                             404, 405 -> throw failure(if (payload != null) Status.UNSUPPORTED else Status.INVALID)
                             429 -> throw failure(Status.LIMITED, retryAfter(it.header("Retry-After")))
-                            in 500..599 -> throw failure(Status.UNAVAILABLE)
+                            in 500..599 -> if (!liveUnavailable) throw failure(Status.UNAVAILABLE)
                             200 -> Unit
                             else -> throw failure(Status.INVALID)
                         }
-                        val source = requireNotNull(it.body).source()
-                        if (payload != null) {
-                            val type = it.body?.contentType()
-                            require(type?.type == "application" && type.subtype == "json" && it.cacheControl.noStore)
+                        val body = requireNotNull(it.body)
+                        if (payload != null || liveUnavailable) {
+                            val type = body.contentType()
+                            require(type?.type == "application" && type.subtype == "json")
+                            if (payload != null) require(it.cacheControl.noStore)
                         }
+                        val source = body.source()
                         require(!source.request(if (payload == null) 512L * 1024 + 1 else 1025L))
-                        source.readUtf8()
+                        val content = source.readUtf8()
+                        if (liveUnavailable) {
+                            // Validate the gateway error before treating a 503 as an archive-only state.
+                            val error = capabilityFields(content)
+                            require(error.keys == setOf("code", "retry_after_seconds"))
+                            require(error["code"] in setOf("provider_unavailable", "stale", "partial"))
+                            val retry = error["retry_after_seconds"]
+                            require(retry == null || retry is Int && retry >= 0)
+                            throw failure(Status.UNAVAILABLE)
+                        }
+                        content
                     })
                 } catch (error: Exception) {
                     val malformed = if (payload != null) Status.MALFORMED else Status.INVALID
