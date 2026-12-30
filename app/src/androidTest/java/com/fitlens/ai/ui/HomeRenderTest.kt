@@ -81,6 +81,8 @@ class HomeRenderTest {
             scale.floatValue = font
             capture("font-$font")
         }
+        ui.onNodeWithText(context.getString(R.string.home_progress_detail)).performScrollTo()
+        capture("progress")
         val label = context.getString(R.string.pair_nutrition_history, 5)
         ui.waitUntil(12000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(label).performScrollTo().performClick()

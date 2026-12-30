@@ -34,10 +34,8 @@ internal fun TodayPlanCard(open: () -> Unit) {
             it.status != Status.SKIPPED && it.sport != Sport.REST
     }?.minByOrNull { it.date }
     Card(onClick = open, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(sportIcon(session?.sport), null, tint = MaterialTheme.colorScheme.secondary)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val workout: @Composable (Modifier) -> Unit = { modifier ->
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(if (session == null || session.date == today) label("Today's workout", "Днешната тренировка")
                     else label("Next workout", "Следваща тренировка"), style = MaterialTheme.typography.titleSmall)
                 if (session == null) Text(label("No saved workout", "Няма планирана тренировка"))
@@ -45,6 +43,20 @@ internal fun TodayPlanCard(open: () -> Unit) {
                     session.date.takeIf { it != today }?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM")),
                     durationLabel(session.duration, session.mode), session.intensity?.let { intensityName(it) }).joinToString(" · "))
             }
+        }
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Icon(sportIcon(session?.sport), null, tint = MaterialTheme.colorScheme.secondary)
+                    Text(label("Plan →", "План →"), color = MaterialTheme.colorScheme.secondary)
+                }
+                workout(Modifier.fillMaxWidth())
+            }
+        } else Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(sportIcon(session?.sport), null, tint = MaterialTheme.colorScheme.secondary)
+            workout(Modifier.weight(1f))
             Text(label("Plan →", "План →"), color = MaterialTheme.colorScheme.secondary)
         }
     }

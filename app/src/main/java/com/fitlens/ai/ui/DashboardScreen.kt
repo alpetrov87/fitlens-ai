@@ -187,10 +187,13 @@ internal fun HomeDashboard(
     var selectedEventId by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)
         .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+        val todayLabel = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()))
+        if (largeText) Text(todayLabel, style = MaterialTheme.typography.titleSmall)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val session = androidx.lifecycle.viewmodel.compose.viewModel<com.fitlens.ai.archive.ArchiveViewModel>().session
             val source by session.state.collectAsState()
-            Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())),
+            if (!largeText) Text(todayLabel,
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f))
             if (source.selected) Text(when (source.status) {
@@ -224,7 +227,10 @@ internal fun HomeDashboard(
                 Text(stringResource(R.string.home_progress), style = MaterialTheme.typography.titleMedium)
                 com.fitlens.ai.archive.ArchivePanel(compact = true)
                 if (archive == null) LocalHomeProgress(cached)
-                Row {
+                if (largeText) {
+                    TextButton(onClick = onProgress) { Text(stringResource(R.string.home_progress_detail)) }
+                    if (next == null) TextButton(onClick = onGoals) { Text(stringResource(R.string.home_goal_setup)) }
+                } else Row {
                     TextButton(onClick = onProgress, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_progress_detail)) }
                     if (next == null) TextButton(onClick = onGoals, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_goal_setup)) }
                 }
