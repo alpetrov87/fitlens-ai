@@ -87,7 +87,13 @@ internal class ArchiveSession(
                 withContext(Dispatchers.IO) {
                     require(active())
                     next.checkDeadline()
-                    store.write(next)
+                    try {
+                        store.write(next)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        throw Problem(Status.STORAGE)
+                    }
                 }
                 connection = next
                 cache.clear()

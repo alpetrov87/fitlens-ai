@@ -21,6 +21,9 @@ import com.fitlens.ai.R
 import com.fitlens.ai.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
@@ -36,6 +39,8 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
     var showHistory by remember { mutableStateOf(false) }
     var work by remember { mutableStateOf<WorkInfo?>(null) }
     var today by remember { mutableStateOf(LocalDate.now().toString()) }
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     ObserveDiary(store, manager) { current, result, _ ->
                 today = current.toString()
@@ -84,7 +89,7 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
                 Text(stringResource(R.string.mfp_sync_progress, work?.progress?.getInt("done", 0) ?: 0,
                     work?.progress?.getInt("total", 30) ?: 30, stringResource(R.string.mfp_state_running)), style = MaterialTheme.typography.labelSmall)
             }
-            if (work?.state == WorkInfo.State.FAILED) Text(stringResource(when {
+            if (failed || work?.state == WorkInfo.State.FAILED) Text(stringResource(when {
                 login -> R.string.mfp_session_required
                 work?.outputData?.getString("error") == "date_mismatch" -> R.string.mfp_date_sync_mismatch
                 else -> R.string.mh_failed
@@ -119,11 +124,30 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
         text = { Text(stringResource(R.string.mfp_incremental_consent)) },
         confirmButton = { TextButton(onClick = {
             confirm = false
-            enqueueDiary(context, account, store, manager)
+            scope.launch { failed = !enqueueDiary(context, account, store, manager) }
         }) { Text(stringResource(R.string.mfp_update_diary)) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.mfp_close)) } })
 }
 private fun formatMfpNumber(value: Double): String = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(value)
+
+private fun diaryChanges(context: Context) = callbackFlow<Unit> {
+    val preferences = listOf("mfp_experiment", "mfp_history").map {
+        context.getSharedPreferences(it, Context.MODE_PRIVATE)
+    }
+    val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(Unit) }
+    preferences.forEach { it.registerOnSharedPreferenceChangeListener(listener) }
+    trySend(Unit)
+    awaitClose { preferences.forEach { it.unregisterOnSharedPreferenceChangeListener(listener) } }
+}.conflate()
+
+private fun calendarDay() = flow {
+    while (true) {
+        val now = java.time.ZonedDateTime.now()
+        emit(now.toLocalDate())
+        val tomorrow = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+        delay(java.time.Duration.between(now, tomorrow).toMillis().coerceAtLeast(1000L))
+    }
+}
 
 @Composable
 internal fun ObserveDiary(store: MfpHistoryStore, manager: WorkManager,
@@ -131,37 +155,43 @@ internal fun ObserveDiary(store: MfpHistoryStore, manager: WorkManager,
     val context = LocalContext.current
     val receive by rememberUpdatedState(update)
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle, context) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            while (true) {
-                val current = LocalDate.now()
-                val result = try { withContext(Dispatchers.IO) {
-                    val user = context.getSharedPreferences("mfp_experiment", Context.MODE_PRIVATE)
-                        .getString("username", store.account()).orEmpty().trim()
-                    val recent = manager.getWorkInfosForUniqueWork(MfpSyncWorker.NAME).get().maxByOrNull {
-                        it.tags.firstOrNull { tag -> tag.startsWith("mfp-start:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
-                    }
-                    Triple(user, store.days(user), recent) to store.needsReimport(user)
-                } } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    delay(2000)
-                    continue
+            combine(calendarDay(), diaryChanges(context),
+                manager.getWorkInfosForUniqueWorkFlow(MfpSyncWorker.NAME)) { current, _, jobs ->
+                val user = context.getSharedPreferences("mfp_experiment", Context.MODE_PRIVATE)
+                    .getString("username", store.account()).orEmpty().trim()
+                val recent = jobs.maxByOrNull {
+                    it.tags.firstOrNull { tag -> tag.startsWith("mfp-start:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
                 }
-                receive(current, result.first, result.second)
-                delay(2000)
-            }
+                Triple(current, Triple(user, store.days(user), recent), store.needsReimport(user))
+            }.flowOn(Dispatchers.IO).retryWhen { error, _ ->
+                if (error !is Exception || error is kotlinx.coroutines.CancellationException) false
+                else { delay(5000); true }
+            }.collect { (day, rows, reimport) -> receive(day, rows, reimport) }
         }
     }
 }
 
-internal fun enqueueDiary(context: Context, account: String, store: MfpHistoryStore, manager: WorkManager) {
+internal suspend fun enqueueDiary(context: Context, account: String, store: MfpHistoryStore, manager: WorkManager): Boolean {
+    return try {
+        val agent = android.webkit.WebSettings.getDefaultUserAgent(context)
+        withContext(Dispatchers.IO) {
+            val generation = store.generation()
+            val active = context.getSharedPreferences("mfp_experiment", Context.MODE_PRIVATE)
+                .getString("username", store.account()).orEmpty().trim()
+            if (account != active) return@withContext false
             val request = OneTimeWorkRequestBuilder<MfpSyncWorker>().addTag("mfp-start:${System.currentTimeMillis()}")
                 .setInputData(workDataOf("account" to account, "end" to LocalDate.now().toString(), "incremental" to true,
-                    "agent" to android.webkit.WebSettings.getDefaultUserAgent(context), "generation" to store.generation()))
+                    "agent" to agent, "generation" to generation))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-            manager.enqueueUniqueWork(MfpSyncWorker.NAME, ExistingWorkPolicy.KEEP, request)
+            manager.enqueueUniqueWork(MfpSyncWorker.NAME, ExistingWorkPolicy.KEEP, request).result.get()
+            true
+        }
+    } catch (cancel: kotlinx.coroutines.CancellationException) {
+        throw cancel
+    } catch (_: Exception) { false }
 }
 
 internal fun diaryWeek(today: LocalDate, history: List<MfpDiaryPreview>) =

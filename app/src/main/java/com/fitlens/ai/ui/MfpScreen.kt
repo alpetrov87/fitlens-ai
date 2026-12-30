@@ -22,19 +22,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.*
 import com.fitlens.ai.R
 import com.fitlens.ai.data.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,6 +44,7 @@ internal fun MfpScreen(backup: @Composable () -> Unit = {}) {
     var syncStatus by remember { mutableStateOf("") }
     var loginRequired by remember { mutableStateOf(false) }
     var needsReimport by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
@@ -166,8 +163,9 @@ internal fun MfpScreen(backup: @Composable () -> Unit = {}) {
         text = { Text(stringResource(R.string.mfp_incremental_consent)) },
         confirmButton = { TextButton(onClick = {
             confirm = false
-            enqueueDiary(context, account, store, manager)
-            busy = true
+            scope.launch {
+                if (!enqueueDiary(context, account, store, manager)) syncStatus = context.getString(R.string.mh_failed)
+            }
         }) { Text(stringResource(R.string.mfp_update_diary)) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.mfp_close)) } })
 }

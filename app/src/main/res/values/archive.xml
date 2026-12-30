@@ -80,4 +80,7 @@
         <item>Unknown sport</item>
     </string-array>
     <string name="archive_unsupported">Unsupported in live data · %1$s. Archive values are independent.</string>
+    <string name="home_leading_sport">Most recorded time · %1$s</string>
+    <string name="home_recovery">Recovery</string>
+    <string name="home_missing_time">Insufficient recorded duration for comparison.</string>
 </resources>

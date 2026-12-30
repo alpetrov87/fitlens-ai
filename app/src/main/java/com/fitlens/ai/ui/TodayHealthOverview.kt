@@ -12,7 +12,7 @@ import com.fitlens.ai.data.GarminRecoveryDay
 
 @Composable
 internal fun TodayHealthOverview(day: GarminRecoveryDay?, openTraining: () -> Unit) {
-    val unknown = stringResource(R.string.archive_unknown)
+    val unknown = "—"
     val measurements = listOf(
         day?.sleepMinutes?.let { stringResource(R.string.pair_sleep, it / 60, it % 60) } ?: unknown,
         day?.hrvLastNightMs?.let { "$it ms" } ?: unknown,
@@ -21,7 +21,7 @@ internal fun TodayHealthOverview(day: GarminRecoveryDay?, openTraining: () -> Un
     val labels = androidx.compose.ui.res.stringArrayResource(R.array.archive_labels)
     Card(onClick = openTraining, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.insight_health), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.home_recovery), style = MaterialTheme.typography.titleSmall)
             day?.date?.let { Text("Garmin · ${homeDate(it)}", style = MaterialTheme.typography.labelMedium) }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fontScale = LocalDensity.current.fontScale

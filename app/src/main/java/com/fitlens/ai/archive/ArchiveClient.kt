@@ -88,7 +88,7 @@ internal class ArchiveClient(
         require(url.scheme == c.url.scheme && url.host == c.url.host && url.port == c.url.port)
         val call = http.newCall(Request.Builder().url(url).apply {
             if (payload == null) header("Authorization", "Bearer ${c.token}")
-            else post(payload.toRequestBody("application/json".toMediaType()))
+            else post(payload.toByteArray().toRequestBody("application/json".toMediaType()))
         }.build())
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -96,8 +96,8 @@ internal class ArchiveClient(
                 continuation.resumeWithException(Problem(Status.NETWORK))
             }
             override fun onResponse(call: Call, response: Response) {
-                val result = runCatching {
-                    response.use {
+                val result = try {
+                    Result.success(response.use {
                         when (it.code) {
                             401 -> throw Problem(Status.AUTH)
                             403 -> throw Problem(Status.SCOPE)
@@ -113,7 +113,9 @@ internal class ArchiveClient(
                         }
                         require(!source.request(if (payload == null) 512L * 1024 + 1 else 1025L))
                         source.readUtf8()
-                    }
+                    })
+                } catch (error: Exception) {
+                    Result.failure(error)
                 }
                 continuation.resumeWith(result)
             }

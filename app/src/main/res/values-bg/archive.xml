@@ -80,4 +80,7 @@
         <item>Неизвестен спорт</item>
     </string-array>
     <string name="archive_unsupported">Неподдържани в текущите данни · %1$s. Архивните стойности са независими.</string>
+    <string name="home_leading_sport">Най-много записано време · %1$s</string>
+    <string name="home_recovery">Възстановяване</string>
+    <string name="home_missing_time">Няма достатъчно записано време за сравнение.</string>
 </resources>

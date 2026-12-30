@@ -93,33 +93,33 @@ internal fun ArchiveSettings() {
                 Text(if (advanced) "Назад" else "Разширени")
             }
             if (advanced) {
-            PairDevice(session)
-            if (state.configured) {
-                Text(stringResource(R.string.archive_change))
-                TextButton(onClick = { session.refresh(test = true) }, enabled = state.status != Status.BUSY) {
-                    Text(stringResource(R.string.archive_test))
-                }
-            } else if (state.status != Status.BUSY) {
-                PeriodSelector(listOf(true, false), requireVpn, {
-                    stringResource(if (it) R.string.archive_vpn else R.string.archive_https)
-                }) { requireVpn = it }
-                Text(stringResource(if (requireVpn) R.string.archive_vpn_hint else R.string.archive_hint))
-                OutlinedTextField(origin, { if (it.length <= 512) origin = it }, singleLine = true,
-                    label = { Text(stringResource(R.string.archive_origin)) })
-                ReaderField(stringResource(R.string.archive_token), token) { token = it }
-                OutlinedTextField(zone, { if (it.length <= 80) zone = it }, singleLine = true,
-                    label = { Text(stringResource(R.string.archive_zone)) })
-                if (invalid) Text(stringResource(R.string.archive_bad), color = MaterialTheme.colorScheme.error)
-                Button(onClick = {
-                    val next = runCatching { Connection(origin.trim(), token.trim(), zone.trim(), requireVpn) }.getOrNull()
-                    invalid = next == null
-                    if (next != null) {
-                        origin = ""
-                        token = ""
-                        scope.launch { outcome = session.validatePairing({ true }) { next } }
+                PairDevice(session)
+                if (state.configured) {
+                    Text(stringResource(R.string.archive_change))
+                    TextButton(onClick = { session.refresh(test = true) }, enabled = state.status != Status.BUSY) {
+                        Text(stringResource(R.string.archive_test))
                     }
-                }) { Text(stringResource(R.string.archive_connect)) }
-            }
+                } else if (state.status != Status.BUSY) {
+                    PeriodSelector(listOf(true, false), requireVpn, {
+                        stringResource(if (it) R.string.archive_vpn else R.string.archive_https)
+                    }) { requireVpn = it }
+                    Text(stringResource(if (requireVpn) R.string.archive_vpn_hint else R.string.archive_hint))
+                    OutlinedTextField(origin, { if (it.length <= 512) origin = it }, singleLine = true,
+                        label = { Text(stringResource(R.string.archive_origin)) })
+                    ReaderField(stringResource(R.string.archive_token), token) { token = it }
+                    OutlinedTextField(zone, { if (it.length <= 80) zone = it }, singleLine = true,
+                        label = { Text(stringResource(R.string.archive_zone)) })
+                    if (invalid) Text(stringResource(R.string.archive_bad), color = MaterialTheme.colorScheme.error)
+                    Button(onClick = {
+                        val next = runCatching { Connection(origin.trim(), token.trim(), zone.trim(), requireVpn) }.getOrNull()
+                        invalid = next == null
+                        if (next != null) {
+                            origin = ""
+                            token = ""
+                            scope.launch { outcome = session.validatePairing({ true }) { next } }
+                        }
+                    }) { Text(stringResource(R.string.archive_connect)) }
+                }
             }
             if (state.configured || state.status == Status.STORAGE) {
                 TextButton(onClick = { session.configure(null) }) { Text(stringResource(R.string.archive_disconnect)) }
@@ -198,20 +198,17 @@ internal fun ArchivePanel(compact: Boolean = false): String? {
     val result = state.result ?: return ""
     val text = summaryText(result, state.status != Status.OK)
     val names = stringArrayResource(R.array.archive_sports)
+    val a = result.data
+    if (compact) com.fitlens.ai.ui.TrainingTotals(a.overall.timer.value, a.overall.count, a.overall.distance.value)
     com.fitlens.ai.ui.SportDistribution(result.data.groups.toSortedMap().map { (sport, totals) ->
         names[sports.indexOf(sport)] to totals.timer.value?.div(60)
     })
     if (compact) {
-        val a = result.data
-        val unknown = stringResource(R.string.archive_unknown)
         val period = DateTimeFormatter.ofPattern("d MMM")
         Text("bAIr · ${a.window.start.format(period)} – ${a.window.end.format(period)}", style = MaterialTheme.typography.labelSmall)
         Text(stringResource(R.string.archive_last, result.at.display()), style = MaterialTheme.typography.labelSmall)
-        a.overall.distance.value?.let { Text("%.1f km".format(it / 1000)) }
-        Text(stringResource(R.string.archive_coverage, a.activities, a.wellness, a.window.days))
-        Text(stringResource(R.string.home_progress_totals,
-            a.overall.timer.value?.let { "%.1f".format(it / 60) } ?: unknown,
-            a.overall.count?.toString() ?: unknown))
+        Text(stringResource(R.string.archive_coverage, a.activities, a.wellness, a.window.days),
+            style = MaterialTheme.typography.labelSmall)
     } else Text(text, style = MaterialTheme.typography.bodyMedium)
     return text
 }

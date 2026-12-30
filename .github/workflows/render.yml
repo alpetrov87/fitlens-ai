@@ -2,6 +2,7 @@ name: Render production Home
 on: pull_request
 permissions:
   contents: read
+  actions: read
 jobs:
   emulator:
     runs-on: ubuntu-24.04
@@ -31,3 +32,32 @@ jobs:
         with:
           name: production-home
           path: renders
+      - name: Check signed upgrade from build 192 on the disposable emulator
+        if: github.event.pull_request.number == 19
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          baseline=52617671547
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$baseline/artifacts" --jq '.artifacts[].expired' | grep -q false; then
+            echo "::warning::Baseline APK expired, upgrade unverified"
+            exit 0
+          fi
+          gh run download "$baseline" -n fitlens-ai-debug-192 -D previous
+          for i in {1..60}; do
+            run=$(gh run list --workflow android.yml --event push --commit "$HEAD_SHA" --json databaseId,conclusion --jq '.[] | select(.conclusion=="success") | .databaseId' | head -1)
+            if [ -n "$run" ]; then break; fi
+            sleep 10
+          done
+          test -n "$run"
+          gh run download "$run" -p 'fitlens-ai-debug-*' -D candidate
+          adb uninstall com.fitlens.ai.test
+          adb uninstall com.fitlens.ai
+          adb install previous/app-debug.apk
+          adb shell am start -W com.fitlens.ai/.MainActivity
+          adb shell run-as com.fitlens.ai mkdir -p files
+          adb shell run-as com.fitlens.ai touch files/upgrade-check
+          adb install -r "$(find candidate -name app-debug.apk -print -quit)"
+          adb shell am start -W com.fitlens.ai/.MainActivity
+          adb shell run-as com.fitlens.ai ls files/upgrade-check
+          adb shell dumpsys package com.fitlens.ai | grep versionCode

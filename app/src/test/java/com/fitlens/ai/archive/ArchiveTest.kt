@@ -202,6 +202,7 @@ class ArchiveTest {
             val request = server.takeRequest()
             assertEquals("/v1/pair/redeem", request.path)
             assertEquals("POST", request.method)
+            assertEquals("application/json", request.getHeader("Content-Type"))
             assertNull(request.getHeader("Authorization"))
             assertEquals("0123456789AB", JSONObject(request.body.readUtf8()).getString("code"))
             for ((error, expected) in mapOf(400 to Status.INVALID, 404 to Status.UNSUPPORTED,
@@ -220,6 +221,36 @@ class ArchiveTest {
             assertThrows(Exception::class.java) { Connection(it, "synthetic", zone.id) }
         }
         assertThrows(Exception::class.java) { Connection("https://demo.invalid", "bad\nheader", zone.id) }
+    }
+
+    @Test fun enrollCommitsValidatedWindowOnce() = runBlocking {
+        var saved: Connection? = null
+        var broken = false
+        val credentials = object : Credentials {
+            override fun read(): Connection? = null
+            override fun write(connection: Connection?) {
+                if (broken) throw java.io.IOException()
+                saved = connection
+            }
+        }
+        val next = Connection("https://archive.invalid", "synthetic", zone.id, true)
+        val session = ArchiveSession(this, credentials) { _, window, _ ->
+            parseArchive(fixture(window, 3).toString(), window).copy(unsupportedLive = emptySet())
+        }
+        withTimeout(5000) { session.state.first { it.status == Status.OFF } }
+        assertEquals(Status.OK, session.validatePairing({ true }) { next })
+        assertTrue(session.state.value.selected)
+        assertSame(next, saved)
+        session.refresh(28)
+        val good = withTimeout(5000) { session.state.first { it.status == Status.OK } }.result
+        assertEquals(28, good?.data?.window?.days)
+        broken = true
+        assertEquals(Status.STORAGE, session.validatePairing({ true }) {
+            Connection("https://other.invalid", "replacement", zone.id, true)
+        })
+        assertSame(next, saved)
+        assertSame(good, session.state.value.result)
+        assertEquals(Status.INVALID, session.validatePairing({ false }) { next })
     }
 
     @Test fun cacheCancellationAndAccountIsolation() = runBlocking {

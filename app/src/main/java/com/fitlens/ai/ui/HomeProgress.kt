@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -66,6 +67,28 @@ internal fun sportShares(values: List<Double?>): List<Double?> {
 }
 
 @Composable
+internal fun TrainingTotals(seconds: Double?, count: Int?, meters: Double?) {
+    val labels = androidx.compose.ui.res.stringArrayResource(R.array.archive_labels)
+    val values = listOf(
+        labels[0] to (seconds?.toLong()?.let { stringResource(R.string.pair_sleep, it / 3600, it / 60 % 60) } ?: "—"),
+        labels[6] to (count?.toString() ?: "—"),
+        labels[1] to (meters?.let { "%.1f km".format(it / 1000) } ?: "—"),
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < (270 * LocalDensity.current.fontScale).dp) {
+            Column { values.forEach { (label, value) -> Text("$label · $value") } }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            values.forEach { (label, value) ->
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall)
+                    Text(value, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SportDistribution(rows: List<Pair<String, Double?>>) {
     if (rows.isEmpty()) return
     val shares = sportShares(rows.map { it.second })
@@ -88,7 +111,10 @@ internal fun SportDistribution(rows: List<Pair<String, Double?>>) {
             Text("$sport · $value$percent", Modifier.weight(1f))
         }
     }
-    if (shares.any { it != null }) Text(stringResource(R.string.home_share_note), style = MaterialTheme.typography.bodySmall)
+    val lead = shares.indices.maxByOrNull { shares[it] ?: 0.0 }
+    if (lead != null && shares[lead] != null) {
+        Text(stringResource(R.string.home_leading_sport, rows[lead].first), style = MaterialTheme.typography.bodySmall)
+    } else Text(stringResource(R.string.home_missing_time), style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -105,13 +131,17 @@ internal fun LocalHomeProgress(signals: Signals?) {
     val grouped = rows.groupBy { it.sport }.entries.sortedBy { it.key?.name }
     val unknown = stringResource(R.string.archive_unknown)
     val duration = rows.mapNotNull { it.seconds?.takeIf { v -> v.isFinite() && v >= 0 } }
-    Text(stringResource(R.string.home_local_period, homeDate(start.toString()), homeDate(today.toString())))
-    signals.lastSync?.let { Text(stringResource(R.string.home_last_sync, it.atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM · HH:mm")))) }
-    Text(stringResource(R.string.insight_days, rows.map { it.date }.distinct().size, days))
-    Text(stringResource(R.string.home_progress_totals,
-        duration.takeIf { it.isNotEmpty() }?.let { "%.1f".format(it.sum() / 60) } ?: unknown,
-        if (rows.isEmpty()) unknown else rows.size.toString()))
-    rows.mapNotNull { it.distanceMeters }.takeIf { it.isNotEmpty() }?.let { Text("%.1f km".format(it.sum() / 1000.0)) }
+    TrainingTotals(duration.takeIf { it.isNotEmpty() }?.sum(), rows.size.takeIf { rows.isNotEmpty() },
+        rows.mapNotNull { it.distanceMeters?.takeIf { v -> v.isFinite() && v >= 0 } }.takeIf { it.isNotEmpty() }?.sum())
+    Text(stringResource(R.string.home_local_period, homeDate(start.toString()), homeDate(today.toString())),
+        style = MaterialTheme.typography.labelSmall)
+    signals.lastSync?.let {
+        val time = it.atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM · HH:mm"))
+        Text(stringResource(R.string.home_last_sync, time), style = MaterialTheme.typography.labelSmall)
+    }
+    Text(stringResource(R.string.insight_days, rows.map { it.date }.distinct().size, days),
+        style = MaterialTheme.typography.labelSmall)
+    if (rows.isEmpty()) Text(stringResource(R.string.home_no_activity))
     SportDistribution(grouped.map { (sport, items) ->
         (sport?.let { sportName(it) } ?: unknown) to items.mapNotNull { it.seconds?.takeIf { v -> v.isFinite() && v >= 0 } }
             .takeIf { it.isNotEmpty() }?.let { it.sum() / 60 }
