@@ -17,13 +17,23 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools emulator system-images;android-33;google_apis;x86_64'
-      - run: |
+      - name: Boot API 33
+        run: |
           sudo chmod 666 /dev/kvm
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
-          avdmanager create avd -n home -d pixel_5 -k 'system-images;android-33;google_apis;x86_64' <<< no
-          "$ANDROID_HOME/emulator/emulator" -avd home -no-window -no-audio -no-snapshot -gpu swiftshader_indirect &
-          adb wait-for-device
-          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force -n home -d pixel_5 -p "$ANDROID_AVD_HOME/home.avd" -k 'system-images;android-33;google_apis;x86_64' <<< no
+          test -f "$ANDROID_AVD_HOME/home.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/home.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/home.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x home
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd home -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -no-metrics >"$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
+          timeout 100 adb wait-for-device || { tail -50 "$RUNNER_TEMP/boot.log"; exit 1; }
+      - name: Build application and instrumentation
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Capture production Home
+        run: |
+          timeout 120 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done' || { tail -50 "$RUNNER_TEMP/boot.log"; exit 1; }
           adb install app/build/outputs/apk/debug/app-debug.apk
           adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           bash scripts/render-home.sh
