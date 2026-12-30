@@ -1,5 +1,6 @@
 package com.fitlens.ai.archive
 
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
@@ -56,6 +57,42 @@ internal fun ArchiveSettings() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.archive_name), style = MaterialTheme.typography.titleMedium)
             StatusLine(state)
+            val context = LocalContext.current.applicationContext
+            val scope = rememberCoroutineScope()
+            var advanced by remember { mutableStateOf(false) }
+            var code by remember { mutableStateOf("") }
+            var server by remember(state.configured) { mutableStateOf(session.origin) }
+            var outcome by remember { mutableStateOf<Status?>(null) }
+            var sending by remember { mutableStateOf(false) }
+            if (!advanced) {
+                Text("Свържи сървър", style = MaterialTheme.typography.titleLarge)
+                Text("Включете VPN и изпълнете bair-pair issue на сървъра.")
+                OutlinedTextField(server, { if (it.length <= 512) server = it }, singleLine = true,
+                    enabled = !sending, label = { Text(stringResource(R.string.archive_origin)) })
+                ReaderField("Код · XXXX-XXXX-XXXX", code) { code = it.take(15) }
+                Button(enabled = !sending && state.status != Status.BUSY && code.isNotEmpty(), onClick = {
+                    val address = server.trim()
+                    val secret = code
+                    code = ""
+                    sending = true
+                    scope.launch {
+                        try {
+                            outcome = session.validatePairing({ true }) {
+                                ArchiveClient(currentVpn = OwnerVpn(context)::current).redeem(address, secret)
+                            }
+                        } finally { sending = false }
+                    }
+                }) { Text(if (sending) "Свързване…" else "Свържи") }
+            }
+            outcome?.let {
+                Text(stringArrayResource(R.array.archive_status)[it.ordinal])
+                if (it !in listOf(Status.OK, Status.UNSUPPORTED, Status.VPN))
+                    Text("Проверете адреса и VPN. Поискайте нов код.")
+            }
+            TextButton(enabled = !sending, onClick = { code = ""; advanced = !advanced }) {
+                Text(if (advanced) "Назад" else "Разширени")
+            }
+            if (advanced) {
             PairDevice(session)
             if (state.configured) {
                 Text(stringResource(R.string.archive_change))
@@ -79,9 +116,10 @@ internal fun ArchiveSettings() {
                     if (next != null) {
                         origin = ""
                         token = ""
-                        session.configure(next)
+                        scope.launch { outcome = session.validatePairing({ true }) { next } }
                     }
                 }) { Text(stringResource(R.string.archive_connect)) }
+            }
             }
             if (state.configured || state.status == Status.STORAGE) {
                 TextButton(onClick = { session.configure(null) }) { Text(stringResource(R.string.archive_disconnect)) }
@@ -153,8 +191,8 @@ internal fun ArchivePanel(compact: Boolean = false): String? {
     PeriodSelector(listOf(7, 28, 90), state.days, { stringResource(R.string.archive_days, it) }) {
         session.refresh(it)
     }
-    StatusLine(state)
-    OutlinedButton(onClick = { session.refresh() }, enabled = state.status != Status.BUSY) {
+    if (!compact || state.status != Status.OK) StatusLine(state)
+    if (!compact) OutlinedButton(onClick = { session.refresh() }, enabled = state.status != Status.BUSY) {
         Text(stringResource(R.string.archive_refresh))
     }
     val result = state.result ?: return ""
@@ -166,7 +204,8 @@ internal fun ArchivePanel(compact: Boolean = false): String? {
     if (compact) {
         val a = result.data
         val unknown = stringResource(R.string.archive_unknown)
-        Text(stringResource(R.string.archive_header, a.window.start, a.window.end, a.window.zone.id))
+        Text("bAIr · ${a.window.start} – ${a.window.end} · ${result.at.display()}", style = MaterialTheme.typography.labelSmall)
+        a.overall.distance.value?.let { Text("%.1f km".format(it / 1000)) }
         Text(stringResource(R.string.archive_coverage, a.activities, a.wellness, a.window.days))
         Text(stringResource(R.string.home_progress_totals,
             a.overall.timer.value?.let { "%.1f".format(it / 60) } ?: unknown,

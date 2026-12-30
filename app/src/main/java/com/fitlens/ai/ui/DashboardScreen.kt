@@ -139,7 +139,7 @@ fun DashboardScreen(
                     "calendar" -> CalendarScreen(calendar, onAddEvent, onImportEventLink, onDeleteEvent, onRetryCalendar, catalogue, onLoadRaceCalendar)
                     "settings" -> SettingsScreen(garminConnected, garminBusy, onConnectGarmin, onSyncGarmin,
                         onDisconnectGarmin, onImport, onClearImports, historyBusy, historyCount, onSyncHistory)
-                    else -> HomeScreen(state, garminConnected, garminBusy, calendar.events, onSyncGarmin,
+                    else -> HomeDashboard(state, garminConnected, garminBusy, calendar.events, onSyncGarmin,
                         onRefresh, { page = "settings" }, { page = "calendar" }, historyBusy,
                         reportBusy, shareReport, onPrepareChatGptReport, onOpenChatGpt, onDismissShareReport, { page = "mfp" }, { page = "winter" },
                         { pageState.removeState("weekly_plan"); page = "weekly_plan" }, { page = "progress" }, { page = "goals" })
@@ -169,7 +169,7 @@ private fun Modifier.headerSnow(): Modifier {
 }
 
 @Composable
-private fun HomeScreen(
+internal fun HomeDashboard(
     state: DashboardState, connected: Boolean, busy: Boolean, events: List<CalendarEvent>,
     onSync: () -> Unit, onRefresh: () -> Unit, onSettings: () -> Unit, onCalendar: () -> Unit,
     historyBusy: Boolean, reportBusy: Boolean, shareReport: String?,
@@ -178,14 +178,18 @@ private fun HomeScreen(
     var reportExpanded by remember { mutableStateOf(false) }
     var eventMenu by remember { mutableStateOf(false) }
     var selectedEventId by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)
         .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val session = androidx.lifecycle.viewmodel.compose.viewModel<com.fitlens.ai.archive.ArchiveViewModel>().session
+            val source by session.state.collectAsState()
             Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f))
-            IconButton(onClick = if (connected) onSync else onSettings, enabled = !busy && !historyBusy) {
-                Icon(if (connected) Icons.Default.Sync else Icons.Default.Link,
+            if (source.selected) Text(androidx.compose.ui.res.stringArrayResource(R.array.archive_status)[source.status.ordinal],
+                Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            IconButton(onClick = if (source.selected) ({ session.refresh() }) else if (connected) onSync else onSettings, enabled = !busy && !historyBusy) {
+                Icon(if (connected || source.selected) Icons.Default.Sync else Icons.Default.Link,
                     contentDescription = androidx.compose.ui.res.stringResource(if (connected) R.string.ui_002 else R.string.ui_016))
             }
         }
@@ -193,6 +197,25 @@ private fun HomeScreen(
         val data = (state as? DashboardState.Ready)?.dashboard
         val cached = rememberHomeSignals(state, busy, historyBusy)
         val latest = cached?.activities?.maxWithOrNull(compareBy({ it.date }, { it.startedAt }, { it.id }))
+        val next = events.filter { it.date >= LocalDate.now().toString() }.minByOrNull { it.date }
+        if (next != null) TextButton(onClick = if (next != null) onCalendar else onGoals) {
+            Text(next?.let { stringResource(R.string.home_goal) + " · ${it.title} · ${it.date}" }
+                ?: stringResource(R.string.home_goal_setup))
+        }
+        TodayHealthOverview(data?.recovery, onWinter)
+        var archive: String? = null
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.home_progress), style = MaterialTheme.typography.titleMedium)
+                archive = com.fitlens.ai.archive.ArchivePanel(compact = true)
+                if (archive == null) LocalHomeProgress(cached)
+                Row {
+                    TextButton(onClick = onProgress, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_progress_detail)) }
+                    if (next == null) TextButton(onClick = onGoals, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_goal_setup)) }
+                }
+            }
+        }
+        MfpHomeCard(onOpenDiary = onMfp)
         if (latest != null) {
             Surface(onClick = onProgress, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -209,18 +232,7 @@ private fun HomeScreen(
                 }
             }
         } else Text(stringResource(R.string.home_no_activity))
-        TodayHealthOverview(data?.recovery, onWinter)
-        Text(stringResource(R.string.home_progress), style = MaterialTheme.typography.titleLarge)
-        val archive = com.fitlens.ai.archive.ArchivePanel(compact = true)
-        if (archive == null) LocalHomeProgress(cached)
-        TextButton(onClick = onProgress) { Text(stringResource(R.string.home_progress_detail)) }
         com.fitlens.ai.winter.ui.ComparisonEntry(cached?.activities.orEmpty())
-        MfpHomeCard(onOpenDiary = onMfp)
-        val next = events.filter { it.date >= LocalDate.now().toString() }.minByOrNull { it.date }
-        TextButton(onClick = if (next != null) onCalendar else onGoals) {
-            Text(next?.let { stringResource(R.string.home_goal) + " · ${it.title} · ${it.date}" }
-                ?: stringResource(R.string.home_goal_setup))
-        }
         DailyStatistics {
             when {
                 state == DashboardState.Loading -> CircularProgressIndicator()

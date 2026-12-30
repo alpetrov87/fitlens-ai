@@ -100,7 +100,7 @@ class ArchiveTest {
             assertEquals(7, client.load(connection, w, true).activities)
             assertEquals("/v1/capabilities", server.takeRequest().path)
             assertTrue(server.takeRequest().path!!.startsWith("/v1/history/summaries/"))
-            for ((code, status) in mapOf(302 to Status.INVALID, 401 to Status.AUTH, 403 to Status.AUTH,
+            for ((code, status) in mapOf(302 to Status.INVALID, 401 to Status.AUTH, 403 to Status.SCOPE,
                 429 to Status.LIMITED, 503 to Status.UNAVAILABLE)) {
                 server.enqueue(MockResponse().setResponseCode(code).setHeader("Location", "/elsewhere")
                     .setHeader("Retry-After", "90"))
@@ -229,7 +229,7 @@ class ArchiveTest {
         failure = Status.AUTH
         session.refresh()
         assertEquals(Status.AUTH, ready().status)
-        assertNull(saved)
+        assertSame(second, saved)
         session.configure(null)
         assertFalse(ready().configured)
     }

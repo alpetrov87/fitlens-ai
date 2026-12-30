@@ -52,22 +52,11 @@ internal fun MfpScreen(backup: @Composable () -> Unit = {}) {
     var picker by remember { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var today by remember { mutableStateOf(LocalDate.now()) }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(context, lifecycle) {
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            while (true) {
-                today = LocalDate.now()
-                val result = withContext(Dispatchers.IO) {
-                    val user = context.getSharedPreferences("mfp_experiment", Context.MODE_PRIVATE)
-                        .getString("username", store.account()).orEmpty()
-                    val work = manager.getWorkInfosForUniqueWork(MfpSyncWorker.NAME).get().maxByOrNull { item ->
-                        item.tags.firstOrNull { it.startsWith("mfp-start:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
-                    }
-                    Triple(user, store.days(user), work)
-                }
+    ObserveDiary(store, manager) { current, result, reimport ->
+                today = current
                 account = result.first
                 days = result.second
-                needsReimport = store.needsReimport(account)
+                needsReimport = reimport
                 val work = result.third
                 busy = work != null && !work.state.isFinished
                 loginRequired = work?.state == WorkInfo.State.FAILED && work.outputData.getString("error") == "login"
@@ -79,9 +68,6 @@ internal fun MfpScreen(backup: @Composable () -> Unit = {}) {
                         else if (it.state == WorkInfo.State.FAILED && it.outputData.getString("error") == "date_mismatch") "\n" + context.getString(R.string.mfp_date_sync_mismatch)
                         else if (it.state == WorkInfo.State.FAILED) "\n" + context.getString(R.string.mfp_background_failed, it.outputData.getString("error").orEmpty()) else ""
                 }.orEmpty()
-                delay(2000)
-            }
-        }
     }
     val byDate = remember(days) { days.associateBy { it.date } }
     val data = byDate[selected]
@@ -180,12 +166,7 @@ internal fun MfpScreen(backup: @Composable () -> Unit = {}) {
         text = { Text(stringResource(R.string.mfp_incremental_consent)) },
         confirmButton = { TextButton(onClick = {
             confirm = false
-            val request = OneTimeWorkRequestBuilder<MfpSyncWorker>().addTag("mfp-start:${System.currentTimeMillis()}")
-                .setInputData(workDataOf("account" to account, "end" to today.toString(), "incremental" to true,
-                    "agent" to android.webkit.WebSettings.getDefaultUserAgent(context), "generation" to store.generation()))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-            manager.enqueueUniqueWork(MfpSyncWorker.NAME, ExistingWorkPolicy.KEEP, request)
+            enqueueDiary(context, account, store, manager)
             busy = true
         }) { Text(stringResource(R.string.mfp_update_diary)) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.mfp_close)) } })

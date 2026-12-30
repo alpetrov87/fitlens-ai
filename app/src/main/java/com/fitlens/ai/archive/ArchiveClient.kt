@@ -2,6 +2,8 @@ package com.fitlens.ai.archive
 
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import java.io.IOException
@@ -10,7 +12,8 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 
-internal class Connection(origin: String, val token: String, timezone: String, val requireVpn: Boolean = false) {
+internal class Connection(origin: String, val token: String, timezone: String, val requireVpn: Boolean = false, private val deadline: Instant = Instant.MAX) {
+    fun checkDeadline() { require(Instant.now() < deadline) }
     val url: HttpUrl
     val zone: ZoneId
     init {
@@ -23,7 +26,7 @@ internal class Connection(origin: String, val token: String, timezone: String, v
     }
 }
 
-internal enum class Status { OFF, READY, BUSY, OK, AUTH, NETWORK, UNAVAILABLE, INVALID, LIMITED, STORAGE, VPN }
+internal enum class Status { OFF, READY, BUSY, OK, AUTH, NETWORK, UNAVAILABLE, INVALID, LIMITED, STORAGE, VPN, SCOPE, UNSUPPORTED }
 internal class Problem(val status: Status, val until: Instant? = null) : Exception()
 
 private fun retryAfter(header: String?): Instant {
@@ -41,6 +44,16 @@ internal class ArchiveClient(
     private val http = builder.followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(25, TimeUnit.SECONDS)
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+
+    suspend fun redeem(origin: String, input: String): Connection {
+        val target = Connection(origin, "placeholder", "UTC", true)
+        val payload = JSONObject().put("version", 1).put("code", invitation(input)).toString()
+        val vpn = currentVpn() ?: throw Problem(Status.VPN)
+        return withArchiveVpn(http, vpn, target.url.host) { client ->
+            val url = target.url.newBuilder().addPathSegments("v1/pair/redeem").build()
+            grant(origin, get(client, target, url, payload))
+        }
+    }
 
     suspend fun load(connection: Connection, window: Window, test: Boolean): Archive {
         require(connection.zone == window.zone && window.end < LocalDate.now(connection.zone))
@@ -71,9 +84,12 @@ internal class ArchiveClient(
         return parseArchive(get(http, connection, url), window).copy(unsupportedLive = unsupported)
     }
 
-    private suspend fun get(http: OkHttpClient, c: Connection, url: HttpUrl): String = suspendCancellableCoroutine { continuation ->
+    private suspend fun get(http: OkHttpClient, c: Connection, url: HttpUrl, payload: String? = null): String = suspendCancellableCoroutine { continuation ->
         require(url.scheme == c.url.scheme && url.host == c.url.host && url.port == c.url.port)
-        val call = http.newCall(Request.Builder().url(url).header("Authorization", "Bearer ${c.token}").build())
+        val call = http.newCall(Request.Builder().url(url).apply {
+            if (payload == null) header("Authorization", "Bearer ${c.token}")
+            else post(payload.toRequestBody("application/json".toMediaType()))
+        }.build())
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -83,14 +99,19 @@ internal class ArchiveClient(
                 val result = runCatching {
                     response.use {
                         when (it.code) {
-                            401, 403 -> throw Problem(Status.AUTH)
+                            401 -> throw Problem(Status.AUTH)
+                            403 -> throw Problem(Status.SCOPE)
+                            404, 405 -> throw Problem(if (payload != null) Status.UNSUPPORTED else Status.INVALID)
                             429 -> throw Problem(Status.LIMITED, retryAfter(it.header("Retry-After")))
                             in 500..599 -> throw Problem(Status.UNAVAILABLE)
                             200 -> Unit
                             else -> throw Problem(Status.INVALID)
                         }
                         val source = requireNotNull(it.body).source()
-                        require(!source.request(512L * 1024 + 1))
+                        if (payload != null) {
+                            require(it.body?.contentType()?.subtype == "json" && it.cacheControl.noStore)
+                        }
+                        require(!source.request(if (payload == null) 512L * 1024 + 1 else 1025L))
                         source.readUtf8()
                     }
                 }

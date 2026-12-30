@@ -19,10 +19,10 @@ internal fun TodayHealthOverview(day: GarminRecoveryDay?, openTraining: () -> Un
         day?.wellness?.get("restingHr")?.let { "%.0f bpm".format(it) } ?: unknown,
     )
     val labels = androidx.compose.ui.res.stringArrayResource(R.array.archive_labels)
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Card(onClick = openTraining, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.insight_health), style = MaterialTheme.typography.titleSmall)
-            day?.date?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+            day?.date?.let { Text("Garmin · $it", style = MaterialTheme.typography.labelMedium) }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fontScale = LocalDensity.current.fontScale
                 if (maxWidth < (260 * fontScale).dp) {
@@ -36,7 +36,6 @@ internal fun TodayHealthOverview(day: GarminRecoveryDay?, openTraining: () -> Un
                     }
                 }
             }
-            TextButton(onClick = openTraining) { Text(stringResource(R.string.winter_nav)) }
         }
     }
 }

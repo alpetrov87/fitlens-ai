@@ -72,7 +72,7 @@ internal fun SportDistribution(rows: List<Pair<String, Double?>>) {
     val colors = MaterialTheme.colorScheme.run { listOf(primary, tertiary, secondary, outline, inversePrimary) }
     val unit = stringResource(R.string.insight_minutes)
     val unknown = stringResource(R.string.archive_unknown)
-    if (shares.any { it != null }) Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+    if (shares.any { it != null }) Canvas(Modifier.fillMaxWidth().height(28.dp)) {
         var offset = 0f
         shares.forEachIndexed { index, share ->
             val width = size.width * (share ?: 0.0).toFloat()
@@ -111,6 +111,7 @@ internal fun LocalHomeProgress(signals: Signals?) {
     Text(stringResource(R.string.home_progress_totals,
         duration.takeIf { it.isNotEmpty() }?.let { "%.1f".format(it.sum() / 60) } ?: unknown,
         if (rows.isEmpty()) unknown else rows.size.toString()))
+    rows.mapNotNull { it.distanceMeters }.takeIf { it.isNotEmpty() }?.let { Text("%.1f km".format(it.sum() / 1000.0)) }
     SportDistribution(grouped.map { (sport, items) ->
         (sport?.let { sportName(it) } ?: unknown) to items.mapNotNull { it.seconds?.takeIf { v -> v.isFinite() && v >= 0 } }
             .takeIf { it.isNotEmpty() }?.let { it.sum() / 60 }

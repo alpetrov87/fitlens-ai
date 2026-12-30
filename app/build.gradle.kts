@@ -10,7 +10,7 @@ android {
         applicationId = "com.fitlens.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("FITLENS_VERSION_CODE")?.toInt() ?: 48
+        versionCode = System.getenv("FITLENS_VERSION_CODE")?.toInt() ?: 49
         versionName = "0.27.0"
         val workoutGateway = providers.gradleProperty("fitlensWorkoutGateway").orElse("").get()
         require(workoutGateway.isEmpty() || workoutGateway.matches(Regex("https://[a-zA-Z0-9.:-]+/[a-zA-Z0-9/_-]+"))) {

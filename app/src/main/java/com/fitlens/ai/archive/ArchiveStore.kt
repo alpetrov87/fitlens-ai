@@ -53,6 +53,7 @@ internal class ArchiveStore(context: Context) : Credentials {
         try {
             output.write(cipher.iv)
             output.write(cipher.doFinal(data))
+            connection.checkDeadline()
             file.finishWrite(output)
         } catch (e: Exception) {
             file.failWrite(output)

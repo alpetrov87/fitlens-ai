@@ -39,7 +39,7 @@ internal class ArchiveSession(
             try {
                 connection = withContext(Dispatchers.IO) { store.read() }
                 state.value = if (connection == null) ArchiveState() else ArchiveState(true, requireVpn = connection!!.requireVpn, status = Status.READY)
-            } catch (_: Exception) {
+            } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) {
                 state.value = ArchiveState(status = Status.STORAGE)
             } finally { writing = false }
         }
@@ -62,14 +62,14 @@ internal class ArchiveSession(
                 connection = next
                 state.value = ArchiveState(next != null, requireVpn = next?.requireVpn == true, selected = keepSelection,
                     status = if (next == null) status else Status.READY, until = until)
-            } catch (_: Exception) {
+            } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) {
                 state.value = ArchiveState(status = Status.STORAGE, until = until)
             } finally { writing = false }
             if (connection != null) refresh(test = true)
         }
     }
 
-    suspend fun validatePairing(active: () -> Boolean, decode: () -> Connection): Status {
+    suspend fun validatePairing(active: () -> Boolean, decode: suspend () -> Connection): Status {
         if (writing) return Status.BUSY
         if (state.value.until?.isAfter(Instant.now()) == true) return Status.LIMITED
         writing = true
@@ -78,18 +78,22 @@ internal class ArchiveSession(
         if (state.value.status == Status.BUSY) state.value = state.value.copy(status = Status.READY)
         try {
             val next = withContext(Dispatchers.IO) { decode() }
-            val window = Window(7, LocalDate.now(next.zone).minusDays(1), next.zone)
+            val window = Window(state.value.days, LocalDate.now(next.zone).minusDays(1), next.zone)
             val result = withContext(Dispatchers.IO) { load(next, window, true) }
             currentCoroutineContext().ensureActive()
             if (!active()) return Status.INVALID
             withContext(NonCancellable) {
-                withContext(Dispatchers.IO) { store.write(next) }
+                withContext(Dispatchers.IO) {
+                    require(active())
+                    next.checkDeadline()
+                    store.write(next)
+                }
                 connection = next
                 cache.clear()
                 val fetched = Retrieved(result, Instant.now())
                 cache[window] = fetched
                 unsupportedLive = result.unsupportedLive
-                state.value = ArchiveState(configured = true, requireVpn = true, status = Status.OK, result = fetched, last = fetched.at)
+                state.value = ArchiveState(configured = true, selected = true, days = window.days, requireVpn = next.requireVpn, status = Status.OK, result = fetched, last = fetched.at)
             }
             return Status.OK
         } catch (e: CancellationException) {
@@ -104,6 +108,8 @@ internal class ArchiveSession(
         }
     }
 
+    val origin get() = connection?.url?.toString().orEmpty()
+
     fun select(enabled: Boolean) {
         if (enabled && connection == null) return
         state.value = state.value.copy(selected = enabled)
@@ -115,14 +121,14 @@ internal class ArchiveSession(
         val c = connection ?: return
         val old = state.value
         if (old.until?.isAfter(Instant.now()) == true) {
-            state.value = old.copy(status = Status.LIMITED, result = null)
+            state.value = old.copy(status = Status.LIMITED)
             return
         }
         if (old.status == Status.BUSY && old.days == days) return
         request?.cancel()
         val ticket = ++generation
         val window = Window(days, LocalDate.now(c.zone).minusDays(1), c.zone)
-        state.value = old.copy(days = days, status = Status.BUSY, result = null, until = null)
+        state.value = old.copy(days = days, status = Status.BUSY, last = cache[window]?.at, result = cache[window], until = null)
         request = scope.launch {
             try {
                 val data = withContext(Dispatchers.IO) { load(c, window, test) }
@@ -141,13 +147,8 @@ internal class ArchiveSession(
                     is java.io.IOException -> Status.NETWORK
                     else -> Status.INVALID
                 }
-                if (status == Status.AUTH) {
-                    configure(null, Status.AUTH)
-                } else {
-                    val offline = status in setOf(Status.NETWORK, Status.UNAVAILABLE, Status.VPN)
-                    state.value = state.value.copy(status = status, until = (e as? Problem)?.until,
-                        result = if (offline) cache[window] else null)
-                }
+                state.value = state.value.copy(status = status, until = (e as? Problem)?.until,
+                    result = cache[window])
             }
         }
     }

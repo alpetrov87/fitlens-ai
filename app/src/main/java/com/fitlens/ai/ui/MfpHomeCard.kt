@@ -37,32 +37,13 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
     var work by remember { mutableStateOf<WorkInfo?>(null) }
     var today by remember { mutableStateOf(LocalDate.now().toString()) }
     var confirm by remember { mutableStateOf(false) }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            while (true) {
-                today = LocalDate.now().toString()
-                val result = try { withContext(Dispatchers.IO) {
-                    val user = context.getSharedPreferences("mfp_experiment", Context.MODE_PRIVATE)
-                        .getString("username", store.account()).orEmpty().trim()
-                    val recent = manager.getWorkInfosForUniqueWork(MfpSyncWorker.NAME).get().maxByOrNull {
-                        it.tags.firstOrNull { tag -> tag.startsWith("mfp-start:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
-                    }
-                    Triple(user, store.days(user), recent)
-                } } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    delay(2000)
-                    continue
-                }
+    ObserveDiary(store, manager) { current, result, _ ->
+                today = current.toString()
                 account = result.first
                 day = mfpHomeDay(result.second, today)
                 val start = LocalDate.parse(today).minusDays(6).toString()
                 history = result.second.filter { it.date in start..today }.distinctBy { it.date }.sortedByDescending { it.date }
                 work = result.third
-                delay(2000)
-            }
-        }
     }
     val busy = work?.state?.isFinished == false
     val login = work?.state == WorkInfo.State.FAILED && work?.outputData?.getString("error") == "login"
@@ -111,6 +92,21 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
             TextButton(onClick = { showHistory = !showHistory }) {
                 Text(stringResource(R.string.pair_nutrition_history, history.size))
             }
+            if (showHistory) {
+                val week = diaryWeek(LocalDate.parse(today), history)
+                Text("kcal · ${week.count { it.second != null }}/7")
+                val peak = week.mapNotNull { it.second }.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    week.forEach { (date, kcal) ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (kcal == null) Text("—")
+                            else if (kcal == 0.0) Text("0")
+                            else Surface(Modifier.width(14.dp).height((72 * kcal / peak).toFloat().dp), color = MaterialTheme.colorScheme.primary) {}
+                            Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
             if (showHistory) history.forEach { entry ->
                 Text(entry.date + " · " + (mfpHomeNutrient(entry, "calories")?.let { formatMfpNumber(it) + " kcal" }
                     ?: stringResource(R.string.archive_unknown)))
@@ -123,13 +119,53 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
         text = { Text(stringResource(R.string.mfp_incremental_consent)) },
         confirmButton = { TextButton(onClick = {
             confirm = false
+            enqueueDiary(context, account, store, manager)
+        }) { Text(stringResource(R.string.mfp_update_diary)) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.mfp_close)) } })
+}
+private fun formatMfpNumber(value: Double): String = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(value)
+
+@Composable
+internal fun ObserveDiary(store: MfpHistoryStore, manager: WorkManager,
+    update: (LocalDate, Triple<String, List<MfpDiaryPreview>, WorkInfo?>, Boolean) -> Unit) {
+    val context = LocalContext.current
+    val receive by rememberUpdatedState(update)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val current = LocalDate.now()
+                val result = try { withContext(Dispatchers.IO) {
+                    val user = context.getSharedPreferences("mfp_experiment", Context.MODE_PRIVATE)
+                        .getString("username", store.account()).orEmpty().trim()
+                    val recent = manager.getWorkInfosForUniqueWork(MfpSyncWorker.NAME).get().maxByOrNull {
+                        it.tags.firstOrNull { tag -> tag.startsWith("mfp-start:") }?.substringAfter(':')?.toLongOrNull() ?: 0L
+                    }
+                    Triple(user, store.days(user), recent) to store.needsReimport(user)
+                } } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    delay(2000)
+                    continue
+                }
+                receive(current, result.first, result.second)
+                delay(2000)
+            }
+        }
+    }
+}
+
+internal fun enqueueDiary(context: Context, account: String, store: MfpHistoryStore, manager: WorkManager) {
             val request = OneTimeWorkRequestBuilder<MfpSyncWorker>().addTag("mfp-start:${System.currentTimeMillis()}")
                 .setInputData(workDataOf("account" to account, "end" to LocalDate.now().toString(), "incremental" to true,
                     "agent" to android.webkit.WebSettings.getDefaultUserAgent(context), "generation" to store.generation()))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
             manager.enqueueUniqueWork(MfpSyncWorker.NAME, ExistingWorkPolicy.KEEP, request)
-        }) { Text(stringResource(R.string.mfp_update_diary)) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.mfp_close)) } })
 }
-private fun formatMfpNumber(value: Double): String = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(value)
+
+internal fun diaryWeek(today: LocalDate, history: List<MfpDiaryPreview>) =
+    (6L downTo 0L).map { offset ->
+        val date = today.minusDays(offset)
+        date to history.firstOrNull { it.date == date.toString() }?.let { mfpHomeNutrient(it, "calories") }
+    }
