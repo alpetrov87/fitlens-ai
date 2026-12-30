@@ -176,6 +176,44 @@ class ArchiveTest {
         }
     }
 
+    @Test fun redeemBoundToVpn() = runBlocking {
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("archive.invalid").build()
+        val tls = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val trust = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val vpn = SyntheticVpn().apply { routed = true }
+        val client = ArchiveClient(OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)) { vpn }
+        MockWebServer().use { server ->
+            server.useHttps(tls.sslSocketFactory(), false)
+            server.start()
+            val origin = "https://archive.invalid:${server.port}"
+            val code = "0123-4567-89AB"
+            val token = "x".repeat(43)
+            val body = """{"version":1,"reader_token":"$token","timezone":"UTC","expires_at":"2099-01-01T00:00:00Z"}"""
+            for (bad in listOf(body.replace("2099", "2000"), body.replace("UTC", "invalid"),
+                body.replace(token, "bad"), body.replace("{", """{"version":1,"""))) {
+                assertThrows(Exception::class.java) { grant(origin, bad) }
+            }
+            listOf("0123-4567-89AI", " 0123456789AB", "0123456789ab").forEach {
+                assertThrows(Exception::class.java) { invitation(it) }
+            }
+            server.enqueue(MockResponse().setHeader("Cache-Control", "no-store")
+                .setHeader("Content-Type", "application/json").setBody(body))
+            assertEquals(token, client.redeem(origin, code).token)
+            val request = server.takeRequest()
+            assertEquals("/v1/pair/redeem", request.path)
+            assertEquals("POST", request.method)
+            assertNull(request.getHeader("Authorization"))
+            assertEquals("0123456789AB", JSONObject(request.body.readUtf8()).getString("code"))
+            for ((error, expected) in mapOf(400 to Status.INVALID, 404 to Status.UNSUPPORTED,
+                429 to Status.LIMITED, 503 to Status.UNAVAILABLE, 302 to Status.INVALID)) {
+                server.enqueue(MockResponse().setResponseCode(error).setHeader("Location", "/elsewhere"))
+                val failure = runCatching { client.redeem(origin, code) }.exceptionOrNull() as Problem
+                assertEquals(expected, failure.status)
+            }
+            assertEquals(6, server.requestCount)
+        }
+    }
+
     @Test fun originValidation() {
         listOf("http://demo.invalid", "https://user@demo.invalid", "https://demo.invalid/path",
             "https://demo.invalid?x", "https://demo.invalid#x").forEach {
@@ -203,7 +241,7 @@ class ArchiveTest {
                 try { awaitCancellation() } finally { cancelled.complete(Unit) }
             }
             failure?.let { throw Problem(it) }
-            parseArchive(fixture(window, 3).toString(), window)
+            parseArchive(fixture(window, 3).toString(), window).copy(unsupportedLive = emptySet())
         }
         suspend fun ready() = withTimeout(5000) { session.state.first { it.status != Status.BUSY } }
         ready()
@@ -212,6 +250,17 @@ class ArchiveTest {
         val good = ready().result
         assertNotNull(good)
         assertEquals(1, calls)
+        assertEquals(Status.INVALID, session.validatePairing({ true }) {
+            Connection("https://two.invalid", "second", zone.id, true, Instant.EPOCH)
+        })
+        assertSame(first, saved)
+        assertSame(good, ready().result)
+        for (error in listOf(Status.AUTH, Status.SCOPE, Status.LIMITED)) {
+            failure = error
+            session.refresh()
+            assertSame(good, ready().result)
+            assertSame(first, saved)
+        }
         failure = Status.VPN
         session.refresh()
         assertSame(good, ready().result)

@@ -81,6 +81,7 @@ internal class ArchiveSession(
             val window = Window(state.value.days, LocalDate.now(next.zone).minusDays(1), next.zone)
             val result = withContext(Dispatchers.IO) { load(next, window, true) }
             currentCoroutineContext().ensureActive()
+            if (result.unsupportedLive == null) return Status.UNAVAILABLE
             if (!active()) return Status.INVALID
             withContext(NonCancellable) {
                 withContext(Dispatchers.IO) {

@@ -12,11 +12,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
       - run: |
           sudo chmod 666 /dev/kvm
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
-          sdkmanager 'system-images;android-33;google_apis;x86_64'
-          echo no | avdmanager create avd -n home -k 'system-images;android-33;google_apis;x86_64'
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          sdkmanager 'emulator' 'system-images;android-33;google_apis;x86_64'
+          avdmanager create avd -n home -d pixel_5 -k 'system-images;android-33;google_apis;x86_64' <<< no
           "$ANDROID_HOME/emulator/emulator" -avd home -no-window -no-audio -no-snapshot -gpu swiftshader_indirect &
           adb wait-for-device
           until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done

@@ -198,16 +198,20 @@ internal fun HomeDashboard(
         val cached = rememberHomeSignals(state, busy, historyBusy)
         val latest = cached?.activities?.maxWithOrNull(compareBy({ it.date }, { it.startedAt }, { it.id }))
         val next = events.filter { it.date >= LocalDate.now().toString() }.minByOrNull { it.date }
-        if (next != null) TextButton(onClick = if (next != null) onCalendar else onGoals) {
-            Text(next?.let { stringResource(R.string.home_goal) + " · ${it.title} · ${it.date}" }
-                ?: stringResource(R.string.home_goal_setup))
+        if (next != null) TextButton(onClick = onCalendar) {
+            Text(stringResource(R.string.home_goal) + " · ${next.title} · ${homeDate(next.date)}")
         }
         TodayHealthOverview(data?.recovery, onWinter)
-        var archive: String? = null
+        val selectedSource by androidx.lifecycle.viewmodel.compose.viewModel<com.fitlens.ai.archive.ArchiveViewModel>().session.state.collectAsState()
+        val archive = when {
+            !selectedSource.selected -> null
+            selectedSource.result == null -> ""
+            else -> "archive"
+        }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.home_progress), style = MaterialTheme.typography.titleMedium)
-                archive = com.fitlens.ai.archive.ArchivePanel(compact = true)
+                com.fitlens.ai.archive.ArchivePanel(compact = true)
                 if (archive == null) LocalHomeProgress(cached)
                 Row {
                     TextButton(onClick = onProgress, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_progress_detail)) }
@@ -224,14 +228,14 @@ internal fun HomeDashboard(
                     Column(Modifier.weight(1f)) {
                         Text(latest.name.ifBlank { latest.sport?.let { com.fitlens.ai.winter.ui.sportName(it) }.orEmpty() }
                             .ifBlank { stringResource(R.string.archive_unknown) }, style = MaterialTheme.typography.titleSmall)
-                        Text(listOfNotNull(latest.date.toString(), latest.sport?.let { com.fitlens.ai.winter.ui.sportName(it) },
+                        Text(listOfNotNull(latest.date.format(DateTimeFormatter.ofPattern("d MMM")), latest.sport?.let { com.fitlens.ai.winter.ui.sportName(it) },
                             latest.seconds?.let { "%.1f %s".format(it / 60, stringResource(R.string.insight_minutes)) },
                             latest.distanceMeters?.let { "%.1f km".format(it / 1000) }).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
-        } else Text(stringResource(R.string.home_no_activity))
+        }
         com.fitlens.ai.winter.ui.ComparisonEntry(cached?.activities.orEmpty())
         DailyStatistics {
             when {
@@ -241,7 +245,7 @@ internal fun HomeDashboard(
                     Text(stringResource(R.string.steps) + " · " + data.activity.steps)
                     Text(stringResource(R.string.home_daily_distance, "%.1f".format(data.activity.distanceKm)))
                     Text(stringResource(R.string.home_minutes) + " · " + data.activity.activeMinutes)
-                    data.activityDate?.let { Text(it) }
+                    data.activityDate?.let { Text(homeDate(it)) }
                     GarminWellnessCard(includeRecovery = false)
                     data.garminActivities.forEach { ActivityCard(it) }
                 }

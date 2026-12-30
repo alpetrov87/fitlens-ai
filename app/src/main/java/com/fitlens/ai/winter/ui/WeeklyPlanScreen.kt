@@ -33,16 +33,19 @@ internal fun TodayPlanCard(open: () -> Unit) {
         it.date >= today && it.activityId == null && it.status != Status.COMPLETED &&
             it.status != Status.SKIPPED && it.sport != Sport.REST
     }?.minByOrNull { it.date }
-    if (session == null) {
-        TextButton(onClick = open) { Text(label("No saved workout · calendar", "Няма запазена тренировка · календар")) }
-        return
-    }
     Card(onClick = open, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(if (session.date == today) label("Today's workout", "Днешната тренировка") else label("Next workout", "Следваща тренировка"), style = MaterialTheme.typography.titleSmall)
-            Text(listOfNotNull(session.title.ifBlank { sportName(session.sport) }, session.date.toString(),
-                durationLabel(session.duration, session.mode), session.intensity?.let { intensityName(it) }).joinToString(" · "))
-            Text(winterTitle(WinterRoute.CALENDAR), color = MaterialTheme.colorScheme.primary)
+        Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(sportIcon(session?.sport), null, tint = MaterialTheme.colorScheme.secondary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (session == null || session.date == today) label("Today's workout", "Днешната тренировка")
+                    else label("Next workout", "Следваща тренировка"), style = MaterialTheme.typography.titleSmall)
+                if (session == null) Text(label("No saved workout", "Няма планирана тренировка"))
+                else Text(listOfNotNull(session.title.ifBlank { sportName(session.sport) },
+                    session.date.takeIf { it != today }?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM")),
+                    durationLabel(session.duration, session.mode), session.intensity?.let { intensityName(it) }).joinToString(" · "))
+            }
+            Text(label("Plan →", "План →"), color = MaterialTheme.colorScheme.secondary)
         }
     }
 }

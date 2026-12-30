@@ -20,7 +20,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private fun Instant.display() = runCatching {
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z").withZone(ZoneId.systemDefault()).format(this)
+    DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneId.systemDefault()).format(this)
 }.getOrDefault(toString())
 
 @Composable
@@ -69,7 +69,7 @@ internal fun ArchiveSettings() {
                 Text("Включете VPN и изпълнете bair-pair issue на сървъра.")
                 OutlinedTextField(server, { if (it.length <= 512) server = it }, singleLine = true,
                     enabled = !sending, label = { Text(stringResource(R.string.archive_origin)) })
-                ReaderField("Код · XXXX-XXXX-XXXX", code) { code = it.take(15) }
+                ReaderField("Код · XXXX-XXXX-XXXX", code) { code = if (it.length <= 14) it else "" }
                 Button(enabled = !sending && state.status != Status.BUSY && code.isNotEmpty(), onClick = {
                     val address = server.trim()
                     val secret = code
@@ -191,7 +191,7 @@ internal fun ArchivePanel(compact: Boolean = false): String? {
     PeriodSelector(listOf(7, 28, 90), state.days, { stringResource(R.string.archive_days, it) }) {
         session.refresh(it)
     }
-    if (!compact || state.status != Status.OK) StatusLine(state)
+    if (!compact) StatusLine(state)
     if (!compact) OutlinedButton(onClick = { session.refresh() }, enabled = state.status != Status.BUSY) {
         Text(stringResource(R.string.archive_refresh))
     }
@@ -204,7 +204,9 @@ internal fun ArchivePanel(compact: Boolean = false): String? {
     if (compact) {
         val a = result.data
         val unknown = stringResource(R.string.archive_unknown)
-        Text("bAIr · ${a.window.start} – ${a.window.end} · ${result.at.display()}", style = MaterialTheme.typography.labelSmall)
+        val period = DateTimeFormatter.ofPattern("d MMM")
+        Text("bAIr · ${a.window.start.format(period)} – ${a.window.end.format(period)}", style = MaterialTheme.typography.labelSmall)
+        Text(stringResource(R.string.archive_last, result.at.display()), style = MaterialTheme.typography.labelSmall)
         a.overall.distance.value?.let { Text("%.1f km".format(it / 1000)) }
         Text(stringResource(R.string.archive_coverage, a.activities, a.wellness, a.window.days))
         Text(stringResource(R.string.home_progress_totals,

@@ -2,6 +2,9 @@
 set -eu
 mkdir -p renders
 adb shell wm density 320
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
 for size in 720x1600 824x1830 640x1440 1600x720; do
   adb shell wm size "$size"
   adb shell pm clear com.fitlens.ai

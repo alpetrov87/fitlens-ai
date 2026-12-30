@@ -54,7 +54,7 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.mh_title), style = MaterialTheme.typography.titleMedium)
-                    Text("MyFitnessPal · $today", style = MaterialTheme.typography.labelSmall)
+                    Text("MyFitnessPal · ${homeDate(today)}", style = MaterialTheme.typography.labelSmall)
                 }
                 IconButton(enabled = !busy, onClick = {
                     if (!account.matches(Regex("[A-Za-z0-9_.-]{1,100}")) || login)
@@ -108,7 +108,7 @@ internal fun MfpHomeCard(onOpenDiary: () -> Unit) {
                 }
             }
             if (showHistory) history.forEach { entry ->
-                Text(entry.date + " · " + (mfpHomeNutrient(entry, "calories")?.let { formatMfpNumber(it) + " kcal" }
+                Text(homeDate(entry.date) + " · " + (mfpHomeNutrient(entry, "calories")?.let { formatMfpNumber(it) + " kcal" }
                     ?: stringResource(R.string.archive_unknown)))
             }
             TextButton(onClick = onOpenDiary, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.mh_diary)) }

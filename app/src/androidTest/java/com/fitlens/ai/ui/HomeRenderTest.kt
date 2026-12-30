@@ -23,6 +23,7 @@ class HomeRenderTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun productionHome() {
+        ui.runOnUiThread { androidx.core.view.WindowCompat.setDecorFitsSystemWindows(ui.activity.window, false) }
         val today = LocalDate.now()
         val activity = ui.activity
         val context = activity.createConfigurationContext(android.content.res.Configuration(activity.resources.configuration).apply {

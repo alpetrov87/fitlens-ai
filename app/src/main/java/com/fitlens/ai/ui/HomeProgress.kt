@@ -105,8 +105,8 @@ internal fun LocalHomeProgress(signals: Signals?) {
     val grouped = rows.groupBy { it.sport }.entries.sortedBy { it.key?.name }
     val unknown = stringResource(R.string.archive_unknown)
     val duration = rows.mapNotNull { it.seconds?.takeIf { v -> v.isFinite() && v >= 0 } }
-    Text(stringResource(R.string.home_local_period, start.toString(), today.toString()))
-    signals.lastSync?.let { Text(stringResource(R.string.home_last_sync, it.toString())) }
+    Text(stringResource(R.string.home_local_period, homeDate(start.toString()), homeDate(today.toString())))
+    signals.lastSync?.let { Text(stringResource(R.string.home_last_sync, it.atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM · HH:mm")))) }
     Text(stringResource(R.string.insight_days, rows.map { it.date }.distinct().size, days))
     Text(stringResource(R.string.home_progress_totals,
         duration.takeIf { it.isNotEmpty() }?.let { "%.1f".format(it.sum() / 60) } ?: unknown,
@@ -117,3 +117,7 @@ internal fun LocalHomeProgress(signals: Signals?) {
             .takeIf { it.isNotEmpty() }?.let { it.sum() / 60 }
     })
 }
+
+internal fun homeDate(raw: String): String = try {
+    LocalDate.parse(raw).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+} catch (_: java.time.format.DateTimeParseException) { "—" }
